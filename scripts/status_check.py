@@ -1,251 +1,166 @@
 #!/usr/bin/env python3
-"""
-Check the status of the prediction pipeline.
-Diagnoses issues and provides troubleshooting suggestions.
-"""
+"""Report the health of ArthaVed's data, exports, and daily scheduler."""
 
-import os
-import sys
+from __future__ import annotations
+
 import json
-from datetime import datetime, timedelta
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
 import pandas as pd
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-PREDICTIONS_DIR = os.path.join(SCRIPT_DIR, 'predictions')
-DATA_DIR = os.path.join(SCRIPT_DIR, 'data')
-WEB_JSON_FILE = os.path.join(SCRIPT_DIR, '..', 'web', 'data', 'predictions.json')
 
-STOCKS = ['NEPSE', 'NABIL', 'NICA', 'SBI', 'EBL', 'KBL', 'ADBL', 'CHCL', 'UPPER', 
-          'NHPC', 'API', 'SHPC', 'GUFL', 'GFCL', 'NLIC', 'SICL', 'HGI', 'OHL', 
-          'SHL', 'UNL']
+SCRIPT_DIR = Path(__file__).resolve().parent
+DATA_DIR = SCRIPT_DIR / "data"
+PREDICTIONS_DIR = SCRIPT_DIR / "predictions"
+WEB_DATA_DIR = SCRIPT_DIR.parent / "web" / "data"
+AUTO_UPDATE_LOG = SCRIPT_DIR / "auto_update.log"
+STOCKS = (
+    "NEPSE", "NABIL", "NICA", "SBI", "EBL", "KBL", "ADBL", "CHCL",
+    "UPPER", "NHPC", "API", "SHPC", "GUFL", "GFCL", "NLIC", "SICL",
+    "HEI", "OHL", "SHL",
+)
 
 
-def check_stock_data():
-    """Check if stock data CSV files exist and are recent."""
-    print("\n STOCK DATA CHECK")
-    print("=" * 50)
-    
-    all_good = True
-    for stock in STOCKS:
-        csv_file = os.path.join(DATA_DIR, f'{stock}.csv')
-        
-        if not os.path.exists(csv_file):
-            print(f" {stock}: File missing")
-            all_good = False
+def tag(ok: bool) -> str:
+    return "[OK]" if ok else "[WARN]"
+
+
+def heading(title: str) -> None:
+    print(f"\n{title}\n{'-' * len(title)}")
+
+
+def check_stock_data() -> bool:
+    heading("STOCK DATA")
+    healthy = True
+    today = datetime.now().date()
+
+    for symbol in STOCKS:
+        path = DATA_DIR / f"{symbol}.csv"
+        if not path.exists():
+            print(f"[ERROR] {symbol}: missing {path.name}")
+            healthy = False
             continue
-        
         try:
-            df = pd.read_csv(csv_file)
-            last_date = pd.to_datetime(df['date'].iloc[-1])
-            row_count = len(df)
-            
-            # Check if data is recent (within 3 days)
-            days_old = (datetime.now() - last_date).days
-            status = "" if days_old <= 3 else " "
-            
-            print(f"{status} {stock}: {row_count} rows, latest: {last_date.date()} ({days_old}d old)")
-            
-            if days_old > 7:
-                all_good = False
-                
-        except Exception as e:
-            print(f" {stock}: Error reading CSV - {e}")
-            all_good = False
-    
-    return all_good
+            frame = pd.read_csv(path)
+            if frame.empty or "date" not in frame or "close" not in frame:
+                raise ValueError("missing price rows or required columns")
+            latest = pd.to_datetime(frame["date"].iloc[-1], unit="s", utc=True).date()
+            age = (today - latest).days
+            current = age <= 7
+            print(f"{tag(current)} {symbol}: {len(frame)} rows; latest {latest} ({age} days old)")
+            healthy &= current
+        except Exception as error:
+            print(f"[ERROR] {symbol}: {error}")
+            healthy = False
+    return healthy
 
 
-def check_prediction_files():
-    """Check if prediction files exist and are recent."""
-    print("\n PREDICTION FILES CHECK")
-    print("=" * 50)
-    
-    files = {
-        'LSTM': os.path.join(PREDICTIONS_DIR, 'lstm_predictions.csv'),
-        'XGBoost': os.path.join(PREDICTIONS_DIR, 'xgboost_predictions.csv')
-    }
-    
-    all_good = True
-    for model, filepath in files.items():
-        if not os.path.exists(filepath):
-            print(f" {model}: File missing")
-            all_good = False
+def check_prediction_files() -> bool:
+    heading("MODEL OUTPUTS")
+    healthy = True
+    for model, name in (("LSTM", "lstm_predictions.csv"), ("XGBoost", "xgboost_predictions.csv")):
+        path = PREDICTIONS_DIR / name
+        if not path.exists():
+            print(f"[ERROR] {model}: missing {name}")
+            healthy = False
             continue
-        
         try:
-            size_mb = os.path.getsize(filepath) / 1024 / 1024
-            mtime = datetime.fromtimestamp(os.path.getmtime(filepath))
-            hours_old = (datetime.now() - mtime).total_seconds() / 3600
-            
-            status = "" if hours_old <= 24 else " "
-            print(f"{status} {model}: {size_mb:.2f} MB, {hours_old:.1f}h old")
-            
-            # Check file has data
-            df = pd.read_csv(filepath)
-            print(f"   → {len(df)} predictions, stocks: {df['symbol'].nunique()}")
-            
-            if hours_old > 48:
-                all_good = False
-                
-        except Exception as e:
-            print(f" {model}: Error - {e}")
-            all_good = False
-    
-    return all_good
+            frame = pd.read_csv(path)
+            symbols = set(frame["symbol"].dropna()) if "symbol" in frame else set()
+            active_count = len(symbols.intersection(STOCKS))
+            archived_count = len(symbols.difference(STOCKS))
+            current = not frame.empty and active_count == len(STOCKS)
+            archived_note = f"; {archived_count} archived symbol(s) excluded" if archived_count else ""
+            print(f"{tag(current)} {model}: {len(frame)} rows across {active_count} active symbols{archived_note}")
+            healthy &= current
+        except Exception as error:
+            print(f"[ERROR] {model}: {error}")
+            healthy = False
+    return healthy
 
 
-def check_web_json():
-    """Check if web JSON is up to date."""
-    print("\n WEB INTERFACE CHECK")
-    print("=" * 50)
-    
-    if not os.path.exists(WEB_JSON_FILE):
-        print(f" Web JSON missing: {WEB_JSON_FILE}")
+def check_web_exports() -> bool:
+    heading("WEB EXPORTS")
+    forecasts = WEB_DATA_DIR / "predictions.json"
+    history = WEB_DATA_DIR / "history.json"
+    backtest = WEB_DATA_DIR / "backtest_history.json"
+    healthy = True
+
+    for path in (forecasts, history, backtest):
+        if not path.exists():
+            print(f"[ERROR] Missing {path.name}")
+            healthy = False
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            print(f"[OK] {path.name}: valid JSON")
+            if path == forecasts:
+                symbols = payload.get("symbols", [])
+                models = payload.get("models", {})
+                current = len(symbols) == len(STOCKS) and all(model in models for model in ("LSTM", "XGBoost", "Ensemble"))
+                print(f"{tag(current)} predictions: {len(symbols)}/{len(STOCKS)} symbols; models: {', '.join(models)}")
+                healthy &= current
+        except (OSError, json.JSONDecodeError) as error:
+            print(f"[ERROR] {path.name}: {error}")
+            healthy = False
+    return healthy
+
+
+def check_scheduler() -> bool:
+    heading("AUTO-UPDATE STATUS")
+    query = (
+        "$task = Get-ScheduledTask -TaskName 'ArthaVed Daily Update' -ErrorAction Stop; "
+        "$info = Get-ScheduledTaskInfo -TaskName 'ArthaVed Daily Update'; "
+        "$formatDate = { param($value) if ($value -and $value.Year -ge 2000) { "
+        "$value.ToString('yyyy-MM-dd HH:mm:ss') } else { 'Never' } }; "
+        "[pscustomobject]@{State=$task.State.ToString(); NextRun=& $formatDate $info.NextRunTime; "
+        "LastRun=& $formatDate $info.LastRunTime; LastResult=$info.LastTaskResult} | ConvertTo-Json -Compress"
+    )
+    task_ok = False
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", query],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if result.returncode == 0:
+            task = json.loads(result.stdout)
+            last_result = "not run yet" if task["LastResult"] == 267011 else task["LastResult"]
+            print(
+                f"[OK] Task: {task['State']}; next run: {task['NextRun']}; "
+                f"last run: {task['LastRun']}; last result: {last_result}"
+            )
+            task_ok = True
+        else:
+            detail = (result.stderr or result.stdout).strip().splitlines()
+            print(f"[WARN] Task Scheduler: {detail[-1] if detail else 'task is not registered'}")
+    except FileNotFoundError:
+        print("[WARN] Task Scheduler is unavailable on this system")
+
+    if not AUTO_UPDATE_LOG.exists():
+        print("[WARN] Pipeline log: no run recorded")
         return False
-    
-    try:
-        with open(WEB_JSON_FILE, 'r') as f:
-            data = json.load(f)
-        
-        timestamp = datetime.fromisoformat(data['timestamp'])
-        hours_old = (datetime.now() - timestamp).total_seconds() / 3600
-        status = " " if hours_old <= 24 else " "
-        
-        print(f"{status} JSON exported {hours_old:.1f}h ago")
-        print(f"   → Models: {', '.join(data['models'])}")
-        print(f"   → Stocks: {len(data['stocks'])}/{len(STOCKS)}")
-        
-        # Show latest signals
-        print("\n   Latest signals:")
-        for symbol in sorted(data['stocks'].keys())[:5]:
-            info = data['stocks'][symbol]
-            signal = info['signal'].upper()
-            emoji = " " if signal == "BULLISH" else " " if signal == "BEARISH" else " "
-            change = info['change_pct']
-            print(f"   {emoji} {symbol}: {signal} ({change:+.1f}%)")
-        
-        return True
-        
-    except Exception as e:
-        print(f" Error reading JSON: {e}")
-        return False
+    lines = AUTO_UPDATE_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    final = next((line for line in reversed(lines) if "PIPELINE RESULT:" in line), None)
+    if final:
+        success = "SUCCESS" in final
+        print(f"{tag(success)} Pipeline log: {final}")
+        return task_ok and success
+    print("[WARN] Pipeline log: no completed run recorded")
+    return False
 
 
-def check_auto_update_log():
-    """Check auto_update.py log."""
-    print("\n AUTO-UPDATE STATUS")
-    print("=" * 50)
-    
-    log_file = os.path.join(SCRIPT_DIR, 'auto_update.log')
-    
-    if not os.path.exists(log_file):
-        print("  Auto-update not running (no log found)")
-        return None
-    
-    try:
-        with open(log_file, 'r') as f:
-            lines = f.readlines()[-10:]  # Last 10 lines
-        
-        print("Recent log entries:")
-        for line in lines:
-            print(f"   {line.rstrip()}")
-        
-        return True
-        
-    except Exception as e:
-        print(f"  Could not read log: {e}")
-        return None
+def main() -> int:
+    print("ARTHAVED STATUS REPORT")
+    results = (check_stock_data(), check_prediction_files(), check_web_exports(), check_scheduler())
+    print(f"\n{'[OK]' if all(results) else '[WARN]'} Status check complete")
+    return 0
 
 
-def check_export_log():
-    """Check export_predictions log."""
-    print("\n EXPORT LOG")
-    print("=" * 50)
-    
-    log_file = os.path.join(SCRIPT_DIR, 'export_predictions.log')
-    
-    if not os.path.exists(log_file):
-        print("No export log found")
-        return None
-    
-    try:
-        with open(log_file, 'r') as f:
-            lines = f.readlines()[-5:]  # Last 5 lines
-        
-        print("Recent exports:")
-        for line in lines:
-            if line.strip():
-                print(f"   {line.rstrip()}")
-        
-        return True
-        
-    except Exception as e:
-        print(f"  Could not read log: {e}")
-        return None
-
-
-def provide_recommendations():
-    """Provide actionable recommendations."""
-    print("\nRECOMMENDATIONS")
-    print("=" * 50)
-    
-    issues = []
-    
-    # Check stock data age
-    if not check_stock_data():
-        issues.append("Stock data is stale (>7 days old)")
-    
-    # Check predictions age
-    pred_lstm = os.path.join(PREDICTIONS_DIR, 'lstm_predictions.csv')
-    pred_xgb = os.path.join(PREDICTIONS_DIR, 'xgboost_predictions.csv')
-    
-    if os.path.exists(pred_lstm):
-        age = (datetime.now() - datetime.fromtimestamp(os.path.getmtime(pred_lstm))).total_seconds() / 3600
-        if age > 48:
-            issues.append("Models haven't been retrained (>48h old)")
-    
-    if not os.path.exists(WEB_JSON_FILE):
-        issues.append("Web interface data is missing")
-    
-    if issues:
-        print("\n ACTIONS TO TAKE:\n")
-        
-        if "Stock data is stale" in str(issues):
-            print("1. Scrape new stock data:")
-            print("   python scrape_stock.py\n")
-        
-        if "Models haven't been retrained" in str(issues):
-            print("2. Retrain models:")
-            print("   python lstm_predict.py")
-            print("   python xgboost_predict.py\n")
-        
-        if "Web interface data is missing" in str(issues):
-            print("3. Export predictions for web:")
-            print("   python export_predictions_v2.py\n")
-        
-        print("Or run all at once:")
-        print("   python run_all.py\n")
-    else:
-        print(" Everything looks good!")
-        print("\n Pipeline is healthy and ready to use.")
-        print(" Web dashboard should display current predictions.")
-
-
-def main():
-    """Main status check."""
-    print("\n" + "="*50)
-    print("  NEPSE PREDICTION PIPELINE STATUS")
-    print("="*50)
-    
-    check_stock_data()
-    check_prediction_files()
-    check_web_json()
-    check_auto_update_log()
-    check_export_log()
-    provide_recommendations()
-    
-    print("\n" + "="*50 + "\n")
-
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

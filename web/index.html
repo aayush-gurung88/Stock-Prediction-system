@@ -3,275 +3,80 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nepse Prediction Dashboard</title>
+    <title>ArthaVed | NEPSE Predictions</title>
+    <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Space+Grotesk:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="page">
-      <nav class="top-nav">
-        <div class="nav-left">
-          <div class="logo">
-            <span class="logo-icon">📈</span>
-            <span class="logo-text"> ArthaVed </span>
-          </div>
-          <div class="quick-stats" id="quick-stats">
-            <div class="stat-item">
-              <span class="stat-label">Stocks</span>
-              <span class="stat-value" id="total-stocks">--</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Bullish</span>
-              <span class="stat-value bullish" id="bullish-count">--</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Bearish</span>
-              <span class="stat-value bearish" id="bearish-count">--</span>
-            </div>
-          </div>
-        </div>
-        <div class="nav-right">
-          <button class="icon-btn" id="refresh-btn" title="Refresh data">
-            <span class="icon">🔄</span>
-          </button>
-          <button class="icon-btn" id="export-btn" title="Export predictions">
-            <span class="icon">📥</span>
-          </button>
-          <div class="auto-refresh-toggle">
-            <input type="checkbox" id="auto-refresh" />
-            <label for="auto-refresh" title="Auto-refresh every 5 minutes">Auto</label>
-          </div>
-          <button class="theme-toggle" id="theme-toggle" title="Toggle theme">
-            <span class="theme-icon">🌙</span>
-          </button>
-        </div>
+    <button id="menu-btn" class="menu-btn" aria-label="Open navigation">Menu</button>
+    <aside id="sidebar" class="sidebar">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2.2-7 3.6 14L14.5 9l1.5 3H22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span>ArthaVed</span>
+      </div>
+      <section class="market-summary">
+        <p>Market Status</p>
+        <strong><span class="status-dot"></span><span id="market-status">CLOSED</span></strong>
+        <div class="status-rule"></div>
+        <p>Avg. Accuracy</p>
+        <div class="accuracy-line"><b id="avg-accuracy">--</b><span id="market-time">--</span></div>
+      </section>
+      <nav class="side-nav">
+        <button class="nav-link active" data-scroll="dashboard"><span>Dashboard</span></button>
+        <button class="nav-link" data-nav-model="LSTM"><span>LSTM Model</span></button>
+        <button class="nav-link" data-nav-model="XGBoost"><span>XGBoost Model</span></button>
+        <button class="nav-link" data-nav-model="Ensemble"><span>Ensemble Model</span></button>
+        <button class="nav-link" data-nav-model="Sentiment-adjusted"><span>Sentiment-adjusted</span></button>
+        <button class="nav-link" data-scroll="chart-card"><span>Backtest History</span></button>
+        <button class="nav-link" data-scroll="watchlist-card"><span>Watchlist</span></button>
       </nav>
+      <div class="side-footer"><button class="nav-link" data-scroll="model-metrics"><span>Model Performance</span></button><span id="data-status">Ready</span> <small>Updated <span id="last-updated">--</span></small></div>
+    </aside>
 
-      <header class="hero">
-        <div class="hero-text">
-          <!--<p class="eyebrow">Machine Learning Dashboard</p> -->
-          <h1>ArthaVed</h1>
-          <p class="subtitle">
-            Advanced AI-powered stock predictions with LSTM & XGBoost models.
-            Real-time insights for NEPSE market analysis.
-          </p>
-        </div>
-        <div class="hero-panel">
-          <div class="panel-header">
-            <div class="chip">Model Selection</div>
-          </div>
-          <div class="model-toggle" role="tablist" aria-label="Model selection">
-            <button class="toggle active" data-model="LSTM" role="tab">
-              <span class="model-name">LSTM</span>
-              <span class="model-desc">Time Series</span>
-            </button>
-            <button class="toggle" data-model="XGBoost" role="tab">
-              <span class="model-name">XGBoost</span>
-              <span class="model-desc">Gradient Boost</span>
-            </button>
-            <button class="toggle" data-model="Ensemble" role="tab">
-              <span class="model-name">Ensemble</span>
-              <span class="model-desc">Combined</span>
-            </button>
-          </div>
-          
-          <div class="stock-selector">
-            <div class="selector-header">
-              <label class="select-label" for="symbol-select">Stock Symbol</label>
-              <button class="favorite-btn" id="favorite-btn" title="Add to favorites">
-                <span class="icon">⭐</span>
-              </button>
-            </div>
-            <div class="search-wrapper">
-              <input 
-                type="text" 
-                id="stock-search" 
-                class="stock-search" 
-                placeholder="Search stocks..." 
-              />
-              <span class="search-icon">🔍</span>
-            </div>
-            <div class="select-wrap">
-              <select id="symbol-select"></select>
-            </div>
-            <div class="favorites-list" id="favorites-list"></div>
-          </div>
+    <div class="app">
+      <header class="topbar">
+        <div class="search-field"><input id="stock-search" class="stock-search" type="search" placeholder="Search stocks... (Cmd+K)" aria-label="Search stocks" /><select id="symbol-select" aria-label="Stock symbol"></select></div>
+        <div class="top-actions">
+          <div class="model-toggle" role="tablist"><button class="toggle active" data-model="LSTM">LSTM</button><button class="toggle" data-model="XGBoost">XGBoost</button><button class="toggle" data-model="Ensemble">Ensemble</button><button class="toggle" data-model="Sentiment-adjusted">Sentiment-adjusted</button></div>
+          <button id="refresh-btn" class="icon-button" title="Refresh data">R</button>
+          <button id="theme-toggle" class="icon-button" title="Toggle dark mode"><span class="theme-icon">D</span></button>
+          <button id="export-btn" class="visually-hidden">Export</button><input id="auto-refresh" class="visually-hidden" type="checkbox" />
         </div>
       </header>
 
-      <main class="content">
-        <!-- Market Overview Section -->
-        <section class="market-overview">
-          <div class="overview-card market-status">
-            <div class="card-icon">📊</div>
-            <div class="card-content">
-              <p class="label">Market Status</p>
-              <h3 id="market-status">CLOSED</h3>
-              <p class="muted" id="market-time">Next: Tomorrow 11:00 AM</p>
-            </div>
-          </div>
-          <div class="overview-card">
-            <div class="card-icon">🎯</div>
-            <div class="card-content">
-              <p class="label">Avg. Accuracy</p>
-              <h3 id="avg-accuracy">--</h3>
-              <p class="muted">Last 30 days</p>
-            </div>
-          </div>
-          <div class="overview-card">
-            <div class="card-icon">📈</div>
-            <div class="card-content">
-              <p class="label">Top Gainers</p>
-              <h3 id="top-gainer">--</h3>
-              <p class="muted" id="top-gainer-change">--</p>
-            </div>
-          </div>
-          <div class="overview-card">
-            <div class="card-icon">📉</div>
-            <div class="card-content">
-              <p class="label">Top Losers</p>
-              <h3 id="top-loser">--</h3>
-              <p class="muted" id="top-loser-change">--</p>
-            </div>
-          </div>
+      <main id="dashboard" class="dashboard">
+        <section class="model-bar"><span>AI market forecasts</span><div><b id="total-stocks">--</b> stocks <b class="positive" id="bullish-count">--</b> bullish <b class="negative" id="bearish-count">--</b> bearish</div></section>
+        <section class="highlights">
+          <article class="highlight-card"><div class="highlight-top"><span>Top Gainer</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark positive" aria-hidden="true"><path d="M1 19 11 15 19 17 29 7 39 12 51 8 63 2" /></svg></div><strong id="top-gainer">--</strong><div class="highlight-bottom"><b id="gainer-one-price">Rs --</b><em class="positive-pill" id="top-gainer-change">--</em></div></article>
+          <article class="highlight-card"><div class="highlight-top"><span>Top Gainer</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark positive" aria-hidden="true"><path d="M1 20 11 16 20 10 29 13 40 7 50 10 63 2" /></svg></div><strong id="top-gainer-two">--</strong><div class="highlight-bottom"><b id="gainer-two-price">Rs --</b><em class="positive-pill" id="top-gainer-two-change">--</em></div></article>
+          <article class="highlight-card"><div class="highlight-top"><span>Top Loser</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark negative" aria-hidden="true"><path d="M1 4 11 8 20 6 30 13 40 11 51 18 63 22" /></svg></div><strong id="top-loser">--</strong><div class="highlight-bottom"><b id="loser-one-price">Rs --</b><em class="negative-pill" id="top-loser-change">--</em></div></article>
+          <article id="model-metrics" class="highlight-card metrics"><div class="highlight-top"><span>Model Metrics</span><small id="updated-time">Updated: --</small></div><div><span>Accuracy</span><b id="model-accuracy">--</b></div><div><span>MAE</span><b id="model-mae">--</b></div><div><span>Confidence</span><b id="model-confidence">--</b></div></article>
         </section>
 
-        <section class="summary">
-          <div class="summary-card signal-card">
-            <p class="label">Signal</p>
-            <div class="signal-badge" id="signal-badge">
-              <span class="signal-icon" id="signal-icon">●</span>
-              <h2 id="signal-text">--</h2>
-            </div>
-            <p class="muted" id="signal-desc">--</p>
-          </div>
-          <div class="summary-card">
-            <div class="card-header">
-              <p class="label">Predicted Close</p>
-              <span class="trend-indicator" id="trend-indicator"></span>
-            </div>
-            <h2 id="pred-close">--</h2>
-            <p class="muted" id="pred-change">--</p>
-          </div>
-          <div class="summary-card">
-            <p class="label">Forecast Date</p>
-            <h2 id="pred-date">--</h2>
-            <p class="muted" id="pred-model">--</p>
-          </div>
+        <section class="workspace">
+          <article id="chart-card" class="chart-card">
+            <div class="chart-header"><div><p class="eyebrow">Actual vs Predicted</p><h1 id="chart-title">--</h1><p id="chart-subtitle" class="muted">--</p></div><div class="timeframe-toggle"><button class="timeframe-btn active" data-days="7">7D</button><button class="timeframe-btn" data-days="30">30D</button><button class="timeframe-btn" data-days="60">60D</button></div></div>
+            <div class="price-row"><div><h2>Rs <span id="pred-close">--</span></h2><p>Forecast for <span id="pred-date">--</span> | <span id="pred-model">--</span></p></div><div class="signal-side"><div id="signal-badge" class="signal-badge"><span id="signal-icon">-</span><span id="signal-text">--</span></div><b id="pred-change">--</b></div></div>
+            <p id="signal-desc" class="signal-desc">--</p>
+            <div class="ohlc-strip"><span>Open: <b>Rs <i id="pred-open">--</i></b></span><span>High: <b>Rs <i id="pred-high">--</i></b></span><span>Low: <b>Rs <i id="pred-low">--</i></b></span><span>Close: <b>Rs <i id="pred-close-2">--</i></b></span></div>
+            <div class="chart-wrap"><div id="chart-loader" class="chart-loader"><span>Loading chart...</span></div><canvas id="price-chart" height="300"></canvas></div><p id="chart-status" class="chart-status"></p>
+          </article>
+          <aside id="watchlist-card" class="watchlist-card"><div class="watchlist-header"><div><p class="eyebrow">Watchlist</p><h2>All Stocks</h2></div><button id="favorite-btn" class="favorite-btn" title="Favorite selected stock">+</button></div><div id="favorites-list" class="favorites-list"></div><div id="watchlist" class="watchlist"></div></aside>
         </section>
-
-        <section class="performance-section">
-          <div class="performance-card">
-            <div class="perf-header">
-              <p class="label">Model Performance</p>
-              <span class="updated-badge" id="updated-time">Updated: --</span>
-            </div>
-            <div class="metrics-grid">
-              <div class="perf-metric">
-                <span class="perf-label">Accuracy</span>
-                <span class="perf-value" id="model-accuracy">--</span>
-              </div>
-              <div class="perf-metric">
-                <span class="perf-label">MAE</span>
-                <span class="perf-value" id="model-mae">--</span>
-              </div>
-              <div class="perf-metric">
-                <span class="perf-label">Confidence</span>
-                <span class="perf-value" id="model-confidence">--</span>
-              </div>
-            </div>
+        <section id="sentiment-card" class="sentiment-card" aria-live="polite">
+          <div class="sentiment-header">
+            <div><p class="eyebrow">News &amp; Market Sentiment</p><h2 id="sentiment-title">NEPSE market outlook</h2><p id="sentiment-context" class="muted">Loading recent market headlines...</p></div>
+            <div class="sentiment-summary"><span id="sentiment-badge" class="sentiment-badge neutral">Neutral</span><b id="sentiment-score">0.00</b></div>
           </div>
+          <div class="sentiment-meta"><span><b id="sentiment-count">0</b> articles</span><span id="sentiment-window">24h</span><span id="sentiment-updated">Updated: --</span></div>
+          <div id="sentiment-headlines" class="sentiment-headlines"><p class="sentiment-empty">Sentiment headlines will appear after the next update.</p></div>
         </section>
-
-        <section class="chart-card">
-          <div class="chart-header">
-            <div>
-              <p class="label">Actual vs Predicted</p>
-              <h3 id="chart-title">--</h3>
-            </div>
-            <div class="chart-controls">
-              <div class="timeframe-toggle">
-                <button class="timeframe-btn active" data-days="7">7D</button>
-                <button class="timeframe-btn" data-days="30">30D</button>
-                <button class="timeframe-btn" data-days="60">60D</button>
-              </div>
-              <p class="muted" id="chart-subtitle">--</p>
-            </div>
-          </div>
-          <div class="chart-wrap">
-            <div class="chart-loader" id="chart-loader">
-              <div class="loader-spinner"></div>
-              <p>Loading chart...</p>
-            </div>
-            <canvas id="price-chart" height="280"></canvas>
-          </div>
-          <p class="muted chart-status" id="chart-status"></p>
-        </section>
-
-        <section class="grid">
-          <div class="metric-card">
-            <p class="label">Open</p>
-            <h3 id="pred-open">--</h3>
-          </div>
-          <div class="metric-card">
-            <p class="label">Day High</p>
-            <h3 id="pred-high">--</h3>
-          </div>
-          <div class="metric-card">
-            <p class="label">Day Low</p>
-            <h3 id="pred-low">--</h3>
-          </div>
-          <div class="metric-card">
-            <p class="label">Close</p>
-            <h3 id="pred-close-2">--</h3>
-          </div>
-        </section>
-
-        <!-- Top Stocks Section -->
-        <section class="top-stocks-section">
-          <div class="top-stocks-card">
-            <div class="card-title">
-              <h3>🚀 Top Predicted Gainers</h3>
-              <span class="badge">Top 5</span>
-            </div>
-            <div class="stocks-list" id="top-gainers-list">
-              <div class="stock-item-placeholder">
-                <div class="skeleton"></div>
-              </div>
-            </div>
-          </div>
-          <div class="top-stocks-card">
-            <div class="card-title">
-              <h3>⚠️ Top Predicted Losers</h3>
-              <span class="badge">Top 5</span>
-            </div>
-            <div class="stocks-list" id="top-losers-list">
-              <div class="stock-item-placeholder">
-                <div class="skeleton"></div>
-              </div>
-            </div>
-          </div>
-        </section>
+        <div class="visually-hidden"><span id="trend-indicator"></span><div id="top-gainers-list"></div><div id="top-losers-list"></div></div>
       </main>
-<!--
-     <footer class="footer">
-        <div class="footer-content">
-
-          <p>
-            Update data: <span class="code">python scripts/export_predictions.py</span>
-          </p>
-          <p class="footer-meta">
-            <span id="data-status">●</span> Live Data • Last updated: <span id="last-updated">--</span>
-          </p>
-        </div>
-      </footer> -->
     </div>
-
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="app.js"></script>
   </body>

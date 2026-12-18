@@ -1,0 +1,250 @@
+{
+  "updated_at": "2026-12-18T20:00:42+05:45",
+  "window_hours": 24,
+  "market_sentiment": {
+    "score": 0.2194,
+    "label": "Bullish",
+    "article_count": 7,
+    "top_headlines": [
+      {
+        "timestamp": "2026-12-18T00:00:00+00:00",
+        "source": "ShareSansar",
+        "title": "NEPSE Edges Up on the Last Trading Day of This Week; Investment Sector Sees the Highest Gain Among All Indices",
+        "url": "https://www.sharesansar.com/newsdetail/nepse-edges-up-on-the-last-trading-day-of-this-week-investment-sector-sees-the-highest-gain-among-all-indices-2026-12-18",
+        "matched_symbols": [
+          "NEPSE"
+        ],
+        "score": 0.7405,
+        "label": "Bullish"
+      },
+      {
+        "timestamp": "2026-12-18T00:00:00+00:00",
+        "source": "NRB Official",
+        "title": "\u092a\u0941\u0938 \u0966\u0969 \u0917\u0924\u0947 \u0930\u0941.\u0969\u0966 \u0905\u0930\u094d\u092c\u0915\u094b \u0967 \u092c\u0930\u094d\u0937\u0947 \u0928\u0947\u092a\u093e\u0932 \u0930\u093e\u0937\u094d\u091f\u094d\u0930 \u092c\u0948\u0902\u0915 \u090b\u0923\u092a\u0924\u094d\u0930 \u0928\u093f\u0937\u094d\u0915\u093e\u0938\u0928 \u0938\u092e\u094d\u092c\u0928\u094d\u0927\u0940 \u0938\u0942\u091a\u0928\u093e \u0964",
+        "url": "https://www.nrb.org.np/pdm/%e0%a4%aa%e0%a5%81%e0%a4%b8-%e0%a5%a6%e0%a5%a9-%e0%a4%97%e0%a4%a4%e0%a5%87-%e0%a4%b0%e0%a5%81-%e0%a5%a9%e0%a5%a6-%e0%a4%85%e0%a4%b0%e0%a5%8d%e0%a4%ac%e0%a4%95%e0%a5%8b-%e0%a5%a7-%e0%a4%ac%e0%a4%b0/",
+        "matched_symbols": [
+          "NEPSE"
+        ],
+        "score": 0.6848,
+        "label": "Bullish"
+      },
+      {
+        "timestamp": "2026-12-18T00:00:00+00:00",
+        "source": "NRB Official",
+        "title": "NRB Bond Result Update F/Y 2083-84 up to 2083-09-03",
+        "url": "https://www.nrb.org.np/pdm/nrb-bond-result-update-f-y-2083-84-up-to-2083-09-03/",
+        "matched_symbols": [
+          "NEPSE"
+        ],
+        "score": 0.1134,
+        "label": "Neutral"
+      },
+      {
+        "timestamp": "2026-12-18T14:15:07+00:00",
+        "source": "NEPSE Official",
+        "title": "Price Adjusted - Laxmi Laghubitta Bittiya Sanstha Ltd. (LLBS)",
+        "url": "https://nepalstock.com.np/notice",
+        "matched_symbols": [
+          "NEPSE"
+        ],
+        "score": 0.0144,
+        "label": "Neutral"
+      },
+      {
+        "timestamp": "2026-12-18T00:00:00+00:00",
+        "source": "NRB Official",
+        "title": "Standing Deposit Facility update 2083.09.03",
+        "url": "https://www.nrb.org.np/pdm/standing-deposit-facility-update-2083-09-03/",
+        "matched_symbols": [
+          "NEPSE"
+        ],
+        "score": -0.0105,
+        "label": "Neutral"
+      }
+    ]
+  },
+  "symbols": {
+    "NEPSE": {
+      "score": 0.2194,
+      "label": "Bullish",
+      "article_count": 7,
+      "top_headlines": [
+        {
+          "timestamp": "2026-12-18T00:00:00+00:00",
+          "source": "ShareSansar",
+          "title": "NEPSE Edges Up on the Last Trading Day of This Week; Investment Sector Sees the Highest Gain Among All Indices",
+          "url": "https://www.sharesansar.com/newsdetail/nepse-edges-up-on-the-last-trading-day-of-this-week-investment-sector-sees-the-highest-gain-among-all-indices-2026-12-18",
+          "matched_symbols": [
+            "NEPSE"
+          ],
+          "score": 0.7405,
+          "label": "Bullish"
+        },
+        {
+          "timestamp": "2026-12-18T00:00:00+00:00",
+          "source": "NRB Official",
+          "title": "\u092a\u0941\u0938 \u0966\u0969 \u0917\u0924\u0947 \u0930\u0941.\u0969\u0966 \u0905\u0930\u094d\u092c\u0915\u094b \u0967 \u092c\u0930\u094d\u0937\u0947 \u0928\u0947\u092a\u093e\u0932 \u0930\u093e\u0937\u094d\u091f\u094d\u0930 \u092c\u0948\u0902\u0915 \u090b\u0923\u092a\u0924\u094d\u0930 \u0928\u093f\u0937\u094d\u0915\u093e\u0938\u0928 \u0938\u092e\u094d\u092c\u0928\u094d\u0927\u0940 \u0938\u0942\u091a\u0928\u093e \u0964",
+          "url": "https://www.nrb.org.np/pdm/%e0%a4%aa%e0%a5%81%e0%a4%b8-%e0%a5%a6%e0%a5%a9-%e0%a4%97%e0%a4%a4%e0%a5%87-%e0%a4%b0%e0%a5%81-%e0%a5%a9%e0%a5%a6-%e0%a4%85%e0%a4%b0%e0%a5%8d%e0%a4%ac%e0%a4%95%e0%a5%8b-%e0%a5%a7-%e0%a4%ac%e0%a4%b0/",
+          "matched_symbols": [
+            "NEPSE"
+          ],
+          "score": 0.6848,
+          "label": "Bullish"
+        },
+        {
+          "timestamp": "2026-12-18T00:00:00+00:00",
+          "source": "NRB Official",
+          "title": "NRB Bond Result Update F/Y 2083-84 up to 2083-09-03",
+          "url": "https://www.nrb.org.np/pdm/nrb-bond-result-update-f-y-2083-84-up-to-2083-09-03/",
+          "matched_symbols": [
+            "NEPSE"
+          ],
+          "score": 0.1134,
+          "label": "Neutral"
+        },
+        {
+          "timestamp": "2026-12-18T14:15:07+00:00",
+          "source": "NEPSE Official",
+          "title": "Price Adjusted - Laxmi Laghubitta Bittiya Sanstha Ltd. (LLBS)",
+          "url": "https://nepalstock.com.np/notice",
+          "matched_symbols": [
+            "NEPSE"
+          ],
+          "score": 0.0144,
+          "label": "Neutral"
+        },
+        {
+          "timestamp": "2026-12-18T00:00:00+00:00",
+          "source": "NRB Official",
+          "title": "Standing Deposit Facility update 2083.09.03",
+          "url": "https://www.nrb.org.np/pdm/standing-deposit-facility-update-2083-09-03/",
+          "matched_symbols": [
+            "NEPSE"
+          ],
+          "score": -0.0105,
+          "label": "Neutral"
+        }
+      ]
+    },
+    "NABIL": {
+      "score": 0.3444,
+      "label": "Bullish",
+      "article_count": 1,
+      "top_headlines": [
+        {
+          "timestamp": "2026-12-18T00:00:00+00:00",
+          "source": "ShareSansar",
+          "title": "20 Commercial Bank Earns 25.26 billion in Four Months; Nabil Leads with 340 Crore Profit",
+          "url": "https://www.sharesansar.com/newsdetail/20-commercial-bank-earns-2526-billion-in-four-months-nabil-leads-with-340-crore-profit-2026-12-18",
+          "matched_symbols": [
+            "NABIL"
+          ],
+          "score": 0.3444,
+          "label": "Bullish"
+        }
+      ]
+    },
+    "NICA": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "SBI": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "EBL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "KBL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "ADBL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "CHCL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "UPPER": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "NHPC": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "API": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "SHPC": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "GUFL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "GFCL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "NLIC": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "SICL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "HEI": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "OHL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    },
+    "SHL": {
+      "score": 0.0,
+      "label": "Neutral",
+      "article_count": 0,
+      "top_headlines": []
+    }
+  }
+}

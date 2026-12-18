@@ -1,31 +1,66 @@
 import pandas as pd
 import numpy as np
 from xgboost import XGBRegressor
-from sklearn.model_selection import train_test_split
 import os
+from datetime import timedelta
 
 # Window size for features
 WINDOW_SIZE = 60
+
+
+def next_trading_day(last_date):
+    """Return the next usual NEPSE trading day (Monday through Friday)."""
+    candidate = pd.Timestamp(last_date).normalize() + timedelta(days=1)
+    while candidate.weekday() >= 5:  # Saturday and Sunday
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def repair_ohlc(open_price, high_price, low_price, close_price):
+    """Return a finite forecast with valid OHLC bounds.
+
+    Preserve the model's open and close forecast, expanding only the high or
+    low when needed to enforce Low <= Open/Close <= High.
+    """
+    values = np.asarray([open_price, high_price, low_price, close_price], dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("Model produced a non-finite OHLC forecast")
+
+    open_price, high_price, low_price, close_price = values
+    return (
+        open_price,
+        max(high_price, open_price, close_price),
+        min(low_price, open_price, close_price),
+        close_price,
+    )
+
+
+def create_feature_rows(df, window_size=60):
+    """Create lagged return features without exposing Rupee price levels."""
+    df = df.sort_values('date').reset_index(drop=True)
+    previous_close = df['close'].shift(1)
+    features_df = pd.DataFrame({
+        'base_close': df['close'],
+        'volume_log': np.log1p(df['volume'].clip(lower=0)),
+    })
+    for column in ('open', 'high', 'low', 'close'):
+        features_df[f'{column}_return'] = (df[column] / previous_close) - 1.0
+    for lag in range(1, window_size + 1):
+        for column in ('open_return', 'high_return', 'low_return', 'close_return'):
+            features_df[f'{column}_lag{lag}'] = features_df[column].shift(lag)
+    return features_df.replace([np.inf, -np.inf], np.nan)
 
 def create_features(df, window_size=60):
     """
     Create lag features for XGBoost
     """
-    df = df.sort_values('date').reset_index(drop=True)
-    features_df = df[['open', 'high', 'low', 'close', 'volume']].copy()
+    features_df = create_feature_rows(df, window_size)
     
-    # Create lag features (previous days)
-    for lag in range(1, window_size + 1):
-        features_df[f'open_lag{lag}'] = features_df['open'].shift(lag)
-        features_df[f'close_lag{lag}'] = features_df['close'].shift(lag)
-        features_df[f'high_lag{lag}'] = features_df['high'].shift(lag)
-        features_df[f'low_lag{lag}'] = features_df['low'].shift(lag)
-    
-    # Create target columns (what we want to predict)
-    features_df['target_open'] = features_df['open'].shift(-1)
-    features_df['target_high'] = features_df['high'].shift(-1)
-    features_df['target_low'] = features_df['low'].shift(-1)
-    features_df['target_close'] = features_df['close'].shift(-1)
+    # Tomorrow's OHLC is expressed as a return from today's close.
+    features_df['target_open'] = features_df['open_return'].shift(-1)
+    features_df['target_high'] = features_df['high_return'].shift(-1)
+    features_df['target_low'] = features_df['low_return'].shift(-1)
+    features_df['target_close'] = features_df['close_return'].shift(-1)
     
     # Remove NaN rows
     features_df = features_df.dropna()
@@ -56,7 +91,10 @@ def train_and_predict_xgboost(symbol, epochs=100):
     
     # Separate features and targets
     target_cols = ['target_open', 'target_high', 'target_low', 'target_close']
-    feature_cols = [col for col in features_df.columns if col not in target_cols and col != 'date']
+    feature_cols = [
+        col for col in features_df.columns
+        if col not in target_cols and col not in {'date', 'base_close'}
+    ]
     
     X = features_df[feature_cols].values
     y_open = features_df['target_open'].values
@@ -64,19 +102,18 @@ def train_and_predict_xgboost(symbol, epochs=100):
     y_low = features_df['target_low'].values
     y_close = features_df['target_close'].values
     
-    # Split data
-    X_train, X_test, y_open_train, y_open_test = train_test_split(
-        X, y_open, test_size=0.2, random_state=42
-    )
-    _, _, y_high_train, y_high_test = train_test_split(
-        X, y_high, test_size=0.2, random_state=42
-    )
-    _, _, y_low_train, y_low_test = train_test_split(
-        X, y_low, test_size=0.2, random_state=42
-    )
-    _, _, y_close_train, y_close_test = train_test_split(
-        X, y_close, test_size=0.2, random_state=42
-    )
+    # Preserve time order: train on earlier observations and evaluate on the
+    # newest held-out period. A random split would leak future market regimes
+    # into the training set and overstate test accuracy.
+    split_index = int(len(X) * 0.8)
+    if split_index == 0 or split_index == len(X):
+        raise ValueError("Not enough feature rows to create chronological train/test sets")
+
+    X_train, X_test = X[:split_index], X[split_index:]
+    y_open_train, y_open_test = y_open[:split_index], y_open[split_index:]
+    y_high_train, y_high_test = y_high[:split_index], y_high[split_index:]
+    y_low_train, y_low_test = y_low[:split_index], y_low[split_index:]
+    y_close_train, y_close_test = y_close[:split_index], y_close[split_index:]
     
     print(f"Training set: {len(X_train)} | Test set: {len(X_test)}")
     
@@ -111,18 +148,27 @@ def train_and_predict_xgboost(symbol, epochs=100):
         
         models[target] = model
         mae_scores[target] = test_mae
-        print(f"  {target.upper():6} | Train MAE: {train_mae:.4f} | Test MAE: {test_mae:.4f}")
+        print(f"  {target.upper():6} | Train return MAE: {train_mae:.5f} | Test return MAE: {test_mae:.5f}")
     
-    # Predict tomorrow
-    last_features = X[-1].reshape(1, -1)
+    # Predict the next trading day using the most recent completed day. The
+    # training matrix omits that row because its next-day target is unknown.
+    latest_feature_rows = create_feature_rows(df, WINDOW_SIZE).dropna()
+    last_features = latest_feature_rows[feature_cols].iloc[-1].values.reshape(1, -1)
     
-    pred_open = models['open'].predict(last_features)[0]
-    pred_high = models['high'].predict(last_features)[0]
-    pred_low = models['low'].predict(last_features)[0]
-    pred_close = models['close'].predict(last_features)[0]
-    
-    # Get today's actual
+    pred_open_return = models['open'].predict(last_features)[0]
+    pred_high_return = models['high'].predict(last_features)[0]
+    pred_low_return = models['low'].predict(last_features)[0]
+    pred_close_return = models['close'].predict(last_features)[0]
+
+    # Convert modelled returns back to Rupees for the unchanged output schema.
     today = df.iloc[-1]
+    pred_open = today['close'] * (1.0 + pred_open_return)
+    pred_high = today['close'] * (1.0 + pred_high_return)
+    pred_low = today['close'] * (1.0 + pred_low_return)
+    pred_close = today['close'] * (1.0 + pred_close_return)
+    pred_open, pred_high, pred_low, pred_close = repair_ohlc(
+        pred_open, pred_high, pred_low, pred_close
+    )
     
     # Display predictions
     print(f"\n{'='*60}")
@@ -150,7 +196,8 @@ def train_and_predict_xgboost(symbol, epochs=100):
     print(f"{'='*60}\n")
     
     # Save predictions
-    save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today['close'])
+    forecast_date = next_trading_day(today['date'])
+    save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today['close'], forecast_date)
     
     return {
         'symbol': symbol,
@@ -165,7 +212,7 @@ def train_and_predict_xgboost(symbol, epochs=100):
         'mae_close': mae_scores['close']
     }
 
-def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today_close):
+def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today_close, forecast_date):
     """
     Save XGBoost predictions to CSV
     """
@@ -173,7 +220,7 @@ def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, 
     pred_file = "predictions/xgboost_predictions.csv"
     
     new_row = {
-        "date": pd.Timestamp.now().strftime("%Y-%m-%d"),
+        "date": forecast_date.strftime("%Y-%m-%d"),
         "symbol": symbol,
         "today_close": today_close,
         "predicted_open": pred_open,
@@ -186,6 +233,11 @@ def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, 
     
     if os.path.exists(pred_file):
         preds_df = pd.read_csv(pred_file)
+        # A rerun should refresh this forecast, not append a duplicate for the
+        # same stock and target day.
+        preds_df = preds_df[
+            ~((preds_df["symbol"] == symbol) & (preds_df["date"] == new_row["date"]))
+        ]
         preds_df = pd.concat([preds_df, pd.DataFrame([new_row])], ignore_index=True)
     else:
         preds_df = pd.DataFrame([new_row])
@@ -205,11 +257,10 @@ if __name__ == "__main__":
         # Finance Companies
         "GUFL", "GFCL",
         # Insurance
-        "NLIC", "SICL", "HGI",
+        "NLIC", "SICL", "HEI",
         # Hotels
         "OHL", "SHL",
         # Manufacturing
-        "UNL"
     ]
     
     print(f"\n{'='*60}")
@@ -217,16 +268,20 @@ if __name__ == "__main__":
     print(f"{'='*60}\n")
     
     results = []
+    failed_symbols = []
     for i, symbol in enumerate(symbols, 1):
         print(f"\n[{i}/{len(symbols)}] Processing {symbol}...")
         try:
             result = train_and_predict_xgboost(symbol, epochs=100)
             if result:
                 results.append(result)
+            else:
+                failed_symbols.append(symbol)
         except Exception as e:
             print(f"Error predicting {symbol}: {e}")
             import traceback
             traceback.print_exc()
+            failed_symbols.append(symbol)
     
     # Summary
     if results:
@@ -236,3 +291,7 @@ if __name__ == "__main__":
         for r in results:
             print(f"{r['symbol']:8} | Close: {r['predicted_close']:8.2f} | Change: {r['change']:+7.2f} ({r['change_pct']:+6.2f}%)")
         print(f"{'='*60}\n")
+
+    if failed_symbols:
+        print(f"XGBoost prediction failed for: {', '.join(failed_symbols)}")
+        raise SystemExit(1)

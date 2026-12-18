@@ -3,6 +3,14 @@ import os
 from datetime import datetime
 
 import pandas as pd
+from sentiment.forecast_adjustment import build_adjusted
+
+
+ACTIVE_SYMBOLS = {
+    "NEPSE", "NABIL", "NICA", "SBI", "EBL", "KBL", "ADBL", "CHCL",
+    "UPPER", "NHPC", "API", "SHPC", "GUFL", "GFCL", "NLIC", "SICL",
+    "HEI", "OHL", "SHL",
+}
 
 
 def load_latest_predictions(csv_path, model_name):
@@ -10,6 +18,11 @@ def load_latest_predictions(csv_path, model_name):
         return {}
 
     df = pd.read_csv(csv_path)
+    if df.empty:
+        return {}
+
+    # Export only the current dashboard universe.
+    df = df[df["symbol"].isin(ACTIVE_SYMBOLS)]
     if df.empty:
         return {}
 
@@ -71,7 +84,38 @@ def add_accuracy_info(predictions_dict, accuracy_data):
     return predictions_dict
 
 
-def build_ensemble(lstm_data, xgb_data):
+def validate_target_dates(lstm_data, xgb_data):
+    """Require complete, date-aligned forecasts before publishing the dashboard."""
+    required = set(ACTIVE_SYMBOLS)
+    lstm_missing = sorted(required - set(lstm_data))
+    xgb_missing = sorted(required - set(xgb_data))
+    if lstm_missing or xgb_missing:
+        details = []
+        if lstm_missing:
+            details.append(f"LSTM missing: {', '.join(lstm_missing)}")
+        if xgb_missing:
+            details.append(f"XGBoost missing: {', '.join(xgb_missing)}")
+        raise ValueError("Forecast export blocked; " + "; ".join(details))
+
+    lstm_dates = {symbol: item.get("date") for symbol, item in lstm_data.items()}
+    xgb_dates = {symbol: item.get("date") for symbol, item in xgb_data.items()}
+    mismatched = sorted(
+        symbol for symbol in required if lstm_dates[symbol] != xgb_dates[symbol]
+    )
+    unique_lstm_dates = sorted(set(lstm_dates.values()))
+    unique_xgb_dates = sorted(set(xgb_dates.values()))
+    if mismatched or len(unique_lstm_dates) != 1 or len(unique_xgb_dates) != 1:
+        details = [
+            f"LSTM dates: {', '.join(unique_lstm_dates)}",
+            f"XGBoost dates: {', '.join(unique_xgb_dates)}",
+        ]
+        if mismatched:
+            details.append(f"mismatched symbols: {', '.join(mismatched)}")
+        raise ValueError("Forecast export blocked; " + "; ".join(details))
+    return unique_lstm_dates[0]
+
+
+def build_ensemble(lstm_data, xgb_data, target_date):
     symbols = set(lstm_data.keys()) | set(xgb_data.keys())
     ensemble = {}
 
@@ -105,7 +149,7 @@ def build_ensemble(lstm_data, xgb_data):
 
         ensemble[symbol] = {
             "model": "Ensemble",
-            "date": datetime.now().strftime("%Y-%m-%d"),
+            "date": target_date,
             "today_close": today_close,
             "predicted_open": predicted_open,
             "predicted_high": predicted_high,
@@ -234,7 +278,8 @@ def main():
     print("Loading predictions...")
     lstm_data = load_latest_predictions(lstm_csv, "LSTM")
     xgb_data = load_latest_predictions(xgb_csv, "XGBoost")
-    ensemble = build_ensemble(lstm_data, xgb_data)
+    target_date = validate_target_dates(lstm_data, xgb_data)
+    ensemble = build_ensemble(lstm_data, xgb_data, target_date)
 
     print("Loading model accuracy data...")
     accuracy_data = load_model_accuracy()
@@ -243,6 +288,10 @@ def main():
     lstm_data = add_accuracy_info(lstm_data, accuracy_data)
     xgb_data = add_accuracy_info(xgb_data, accuracy_data)
     ensemble = add_accuracy_info(ensemble, accuracy_data)
+    adjusted = build_adjusted(
+        ensemble, os.path.join(base_dir, "data"),
+        os.path.join(base_dir, "data", "news_scored.csv"),
+    )
 
     symbols = sorted(set(list(lstm_data.keys()) + list(xgb_data.keys())))
 
@@ -253,6 +302,7 @@ def main():
             "LSTM": lstm_data,
             "XGBoost": xgb_data,
             "Ensemble": ensemble,
+            "Sentiment-adjusted": adjusted,
         },
     }
 
@@ -274,4 +324,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        print(f"[ERROR] {error}")
+        raise SystemExit(1)

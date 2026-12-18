@@ -202,11 +202,9 @@ if __name__ == "__main__":
         # Finance Companies
         "GUFL", "GFCL",
         # Insurance
-        "NLIC", "SICL", "HGI",
+        "NLIC", "SICL", "HEI",
         # Hotels
-        "OHL", "SHL",
-        # Manufacturing
-        "UNL"
+        "OHL", "SHL"
     ]
     
     summary = []
@@ -225,7 +223,7 @@ if __name__ == "__main__":
         print(f"FINAL RECOMMENDATION")
         print(f"{'='*70}\n")
         for s in summary:
-            print(f"{s['symbol']:8} → Use {s['winner']}")
+            print(f"{s['symbol']:8} Use {s['winner']}")
             print(f"   LSTM MAE: {s['lstm_mae']:.4f} | XGBoost MAE: {s['xgb_mae']:.4f}")
         print()
         

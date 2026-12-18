@@ -1,272 +1,115 @@
-# NepseProject - Stock Price Prediction System
+# ArthaVed
 
-A machine learning-powered stock price prediction system for NEPSE (Nepal Stock Exchange) stocks. Uses LSTM and XGBoost models to predict future stock prices with a web-based dashboard for visualization.
+ArthaVed is a NEPSE price-forecasting project. It updates market data with
+`nepse-scraper`, trains LSTM and XGBoost models, exports an ensemble forecast,
+and presents the results in a light-mode web dashboard.
 
-## 🎯 Features
+## Active universe
 
-- **Dual ML Models**: LSTM and XGBoost algorithms for price prediction
-- **Multi-Output Predictions**: Predicts Open, High, Low, and Close prices
-- **Stock Data Management**: Automated data scraping and preprocessing
-- **Backtesting Framework**: Evaluate model performance against historical data
-- **Web Dashboard**: Interactive "ArthaVed" dashboard for visualization
-- **Real-time Updates**: Support for updating predictions and stock data
-- **Batch Processing**: Run predictions for multiple stocks simultaneously
+The dashboard tracks 20 current symbols:
 
-## 📁 Project Structure
+`NEPSE`, `NABIL`, `NICA`, `SBI`, `EBL`, `KBL`, `ADBL`, `CHCL`, `UPPER`,
+`NHPC`, `API`, `SHPC`, `GUFL`, `GFCL`, `NLIC`, `SICL`, `HEI`, `OHL`, and `SHL`.
 
-```
-NepseProject/
-├── scripts/                      # Main Python scripts
-│   ├── run_all.py               # Execute complete prediction pipeline
-│   ├── lstm_predict.py          # LSTM model training and prediction
-│   ├── xgboost_predict.py       # XGBoost model training and prediction
-│   ├── scrape_stock.py          # Fetch stock data from API
-│   ├── backtest_comparison.py   # Compare model performance
-│   ├── compare_predictions.py   # Analyze prediction differences
-│   ├── export_backtest_history.py # Export backtest results
-│   ├── export_predictions.py    # Export predictions to JSON
-│   ├── export_predictions_v2.py # Updated export format
-│   ├── update_now.py            # Quick update script
-│   ├── status_check.py          # Check system status
-│   └── data/                    # Stock CSV files
-│       ├── NEPSE.csv
-│       ├── NABIL.csv
-│       ├── KBL.csv
-│       └── ...
-│
-├── web/                         # Web dashboard (ArthaVed)
-│   ├── index.html              # Dashboard UI
-│   ├── app.js                  # Frontend logic
-│   ├── styles.css              # Styling
-│   └── data/
-│       ├── predictions.json    # Latest predictions
-│       ├── history.json        # Historical data
-│       └── backtest_history.json # Backtest results
-│
-├── check_data.py               # Verify data integrity
-└── requirements.txt            # Python dependencies
+Historical delisted-company data is archived and is no longer part of the
+active universe.
+
+## Setup
+
+Use Python 3.11 or later and create a virtual environment at the project root.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
 ```
 
-## 🚀 Quick Start
+## Daily pipeline
 
-### Prerequisites
-- Python 3.8+
-- pip or conda
-- Virtual environment manager
+The supported runner is `update_arthaved.bat`, which uses the project virtual
+environment and starts `scripts/run_pipeline.py`.
 
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd NepseProject
-   ```
-
-2. **Create and activate virtual environment**
-   ```bash
-   python -m venv .venv
-   # On Windows
-   .venv\Scripts\activate
-   # On macOS/Linux
-   source .venv/bin/activate
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Verify data files**
-   ```bash
-   python check_data.py
-   ```
-
-## 📊 Usage
-
-### Run Complete Prediction Pipeline
-Execute all steps to scrape data, train models, and generate predictions:
-```bash
-cd scripts
-python run_all.py
+```powershell
+.\update_arthaved.bat
+.\update_arthaved.bat --force
 ```
 
-### Run Individual Predictions
+The runner performs these steps in order:
 
-**LSTM Predictions:**
-```bash
-python lstm_predict.py
-```
-- Trains LSTM neural network on historical data
-- Generates next-day price predictions
-- Saves results to `predictions/lstm_predictions.csv`
+1. `scrape_stock.py`
+2. `lstm_predict.py`
+3. `xgboost_predict.py`
+4. `export_predictions.py`
+5. `export_backtest_history.py`
 
-**XGBoost Predictions:**
-```bash
-python xgboost_predict.py
-```
-- Trains gradient boosting model
-- Generates next-day price predictions
-- Saves results to `predictions/xgboost_predictions.csv`
+It includes the current trading day only after 15:15 Nepal Time on a weekday.
+If no rows are added, it skips model retraining unless `--force` is supplied.
+Each step has a timeout and is written to `scripts/auto_update.log`.
 
-### Update Stock Data
-```bash
-python scrape_stock.py    # Full data scrape
-python update_now.py      # Quick update
+## Windows scheduling
+
+Register the daily task once from PowerShell:
+
+```powershell
+.\scripts\setup_daily_task.ps1
 ```
 
-### Backtesting
-```bash
-python backtest_comparison.py   # Compare LSTM vs XGBoost
-python compare_predictions.py   # Analyze prediction differences
+This creates **ArthaVed Daily Update** every day at 20:00 local
+time. The task is configured to run as soon as possible after a missed start.
+Use a computer configured for Nepal Time (UTC+05:45).
+
+The sentiment update runs every day. Price-model retraining and forecast
+exports are skipped on Friday and Saturday.
+
+To change the run time:
+
+```powershell
+.\scripts\setup_daily_task.ps1 -RunAt "09:30"
 ```
 
-### Export Results
-```bash
-python export_predictions.py      # Export predictions to JSON
-python export_backtest_history.py # Export backtest results
+To pause the schedule, disable **ArthaVed Daily Update** in Windows Task
+Scheduler. Re-run the setup command to enable or update it.
+
+## Dashboard
+
+Serve the `web` directory rather than opening `index.html` directly, so the
+browser can load the JSON exports.
+
+```powershell
+cd web
+..\.venv\Scripts\python.exe -m http.server 8000
 ```
 
-### System Status
-```bash
-python status_check.py    # Check system and data status
+Open `http://localhost:8000`. The dashboard supports stock search, model
+switching, 7/30/60-day chart ranges, watchlist selection, manual refresh, and
+an optional dark theme.
+
+## Project layout
+
+```text
+scripts/
+  scrape_stock.py              Fetch and validate NEPSE data
+  run_pipeline.py              Scheduled pipeline runner
+  setup_daily_task.ps1         Task Scheduler registration
+  lstm_predict.py              LSTM forecasts
+  xgboost_predict.py           XGBoost forecasts
+  export_predictions.py        Dashboard forecast and history exports
+  export_backtest_history.py   Dashboard backtest export
+  backtest_comparison.py       Optional offline model comparison
+  status_check.py              Data, export, log, and scheduler diagnostics
+web/
+  index.html, styles.css, app.js
+  data/                         Generated dashboard JSON
+archive/delisted_hgi/           Historical delisted-company data
 ```
 
-## 🤖 ML Models
+## Checks
 
-### LSTM (Long Short-Term Memory)
-- **Architecture**: Multi-layer LSTM with dropout regularization
-- **Window Size**: 60 days of historical data
-- **Output**: 4-value predictions (Open, High, Low, Close)
-- **Features**: Open, High, Low, Close prices
-- **Normalization**: MinMaxScaler (0-1 range)
+Run the status report after a pipeline update:
 
-### XGBoost (eXtreme Gradient Boosting)
-- **Architecture**: Gradient boosting regression
-- **Window Size**: 60 days lag features
-- **Output**: 4-value predictions (Open, High, Low, Close)
-- **Features**: Lag features for each OHLC value
-- **Training**: Tree-based ensemble learning
-
-## 📈 Dashboard (ArthaVed)
-
-Interactive web dashboard for visualizing predictions:
-- **Quick Stats**: Total stocks, bullish/bearish indicators
-- **Price Predictions**: Next-day forecasts for all stocks
-- **Historical Charts**: Performance tracking
-- **Backtest Results**: Model comparison and accuracy metrics
-
-To view the dashboard, open `web/index.html` in a web browser.
-
-## 📂 Data Format
-
-### Input CSV Files (`scripts/data/`)
-```csv
-date,open,high,low,close,volume
-1609459200,1000,1050,950,1030,50000
-1609545600,1030,1080,1020,1070,60000
-...
-```
-- **date**: Unix timestamp
-- **open, high, low, close**: Price values in NPR
-- **volume**: Trading volume
-
-### Output JSON Files (`web/data/`)
-```json
-{
-  "predictions": [
-    {
-      "symbol": "NABIL",
-      "date": "2026-02-23",
-      "lstm": {"open": 1200, "high": 1250, "low": 1180, "close": 1220},
-      "xgboost": {"open": 1210, "high": 1260, "low": 1190, "close": 1230}
-    }
-  ]
-}
+```powershell
+.\.venv\Scripts\python.exe scripts\status_check.py
 ```
 
-## 🔧 Configuration
-
-### Model Parameters
-
-**LSTM** (`lstm_predict.py`):
-- `WINDOW_SIZE`: 60 (days of lookback)
-- `epochs`: Variable (default in function)
-- `batch_size`: Configurable
-
-**XGBoost** (`xgboost_predict.py`):
-- `WINDOW_SIZE`: 60 (lag features)
-- `epochs`: 100 (tree iterations)
-
-Edit the script files directly to modify these parameters.
-
-## 📦 Dependencies
-
-Key packages required:
-- **pandas**: Data manipulation
-- **numpy**: Numerical computing
-- **scikit-learn**: ML preprocessing and model evaluation
-- **xgboost**: Gradient boosting
-- **tensorflow/keras**: Deep learning (LSTM)
-- **matplotlib/seaborn**: Visualization
-
-See `requirements.txt` for complete list.
-
-## 🧪 Testing & Validation
-
-- **check_data.py**: Validate CSV data integrity
-- **status_check.py**: System diagnostics
-- **backtest_comparison.py**: Model performance evaluation
-- **compare_predictions.py**: Cross-model analysis
-
-## 📊 Output Locations
-
-| Output | Location | Format |
-|--------|----------|--------|
-| LSTM Predictions | `scripts/predictions/lstm_predictions.csv` | CSV |
-| XGBoost Predictions | `scripts/predictions/xgboost_predictions.csv` | CSV |
-| Model Accuracy | `scripts/predictions/model_accuracy.json` | JSON |
-| Web Predictions | `web/data/predictions.json` | JSON |
-| Backtest History | `web/data/backtest_history.json` | JSON |
-
-## ⚠️ Important Notes
-
-1. **Data Requirements**: Ensure CSV files in `scripts/data/` have sufficient historical data (minimum recommended: 100+ days)
-2. **Training Time**: Initial LSTM model training may take several minutes
-3. **Memory**: Large datasets may require significant RAM for model training
-4. **Predictions**: Models are trained on historical data; real-world accuracy varies
-
-## 🔄 Workflow
-
-Standard workflow for daily predictions:
-
-```
-1. scrape_stock.py (Update latest data)
-   ↓
-2. lstm_predict.py + xgboost_predict.py (Generate predictions)
-   ↓
-3. export_predictions.py (Export to JSON)
-   ↓
-4. View results in web dashboard
-   ↓
-5. (Optional) backtest_comparison.py (Validate accuracy)
-```
-
-## 🤝 Contributing
-
-To contribute improvements:
-1. Test changes against existing predictions
-2. Update documentation if modifying ML parameters
-3. Ensure data format compatibility
-
-## 📝 License
-
-[Add your license information here]
-
-## 📧 Contact & Support
-
-For issues, questions, or improvements, please [add contact information].
-
----
-
-**Last Updated**: February 2026
-**Project Status**: Active
+`backtest_comparison.py` is optional research tooling that generates
+`scripts/predictions/model_accuracy.json` for model metrics. It is not part of
+the daily scheduled run.

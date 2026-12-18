@@ -2,14 +2,25 @@ const state = {
   data: null,
   history: null,
   backtestHistory: null,
+  sentiment: null,
   model: "LSTM",
   symbol: null,
   chart: null,
   timeframeDays: 60,
-  theme: localStorage.getItem('theme') || 'dark',
+  theme: localStorage.getItem('theme') || 'light',
   favorites: JSON.parse(localStorage.getItem('favorites') || '[]'),
   allSymbols: [],
   autoRefreshInterval: null,
+  searchTerm: '',
+};
+
+const COMPANY_NAMES = {
+  NEPSE: 'NEPSE Index', NABIL: 'Nabil Bank Limited', NICA: 'NIC Asia Bank', SBI: 'Nepal SBI Bank',
+  EBL: 'Everest Bank', KBL: 'Kumari Bank', ADBL: 'Agricultural Development Bank',
+  CHCL: 'Chilime Hydropower', UPPER: 'Upper Tamakoshi', NHPC: 'National Hydro Power',
+  API: 'API Power', SHPC: 'Sanima Mai Hydropower', GUFL: 'Gurkhas Finance', GFCL: 'Goodwill Finance',
+  NLIC: 'Nepal Life Insurance', SICL: 'Shikhar Insurance', HEI: 'Himalayan Everest Insurance',
+  OHL: 'Oriental Hotels', SHL: 'Soaltee Hotel',
 };
 
 const elements = {
@@ -59,6 +70,22 @@ const elements = {
   updatedTime: document.getElementById("updated-time"),
   dataStatus: document.getElementById("data-status"),
   lastUpdated: document.getElementById("last-updated"),
+  watchlist: document.getElementById("watchlist"),
+  topGainerTwo: document.getElementById("top-gainer-two"),
+  topGainerTwoChange: document.getElementById("top-gainer-two-change"),
+  gainerOnePrice: document.getElementById("gainer-one-price"),
+  gainerTwoPrice: document.getElementById("gainer-two-price"),
+  loserOnePrice: document.getElementById("loser-one-price"),
+  sidebar: document.getElementById("sidebar"),
+  menuBtn: document.getElementById("menu-btn"),
+  sentimentTitle: document.getElementById("sentiment-title"),
+  sentimentContext: document.getElementById("sentiment-context"),
+  sentimentBadge: document.getElementById("sentiment-badge"),
+  sentimentScore: document.getElementById("sentiment-score"),
+  sentimentCount: document.getElementById("sentiment-count"),
+  sentimentWindow: document.getElementById("sentiment-window"),
+  sentimentUpdated: document.getElementById("sentiment-updated"),
+  sentimentHeadlines: document.getElementById("sentiment-headlines"),
 };
 
 function formatValue(value) {
@@ -75,11 +102,11 @@ function formatPct(value) {
   return `${value.toFixed(2)}%`;
 }
 
-// Nepal Stock Exchange circuit breaker: ±10% daily cap
+// Nepal Stock Exchange circuit breaker: plus or minus 10 percent daily cap.
 const CIRCUIT_CAP = 10;
 
 function clampChangePct(changePct) {
-  // Clamp change_pct to ±10%
+  // Clamp change_pct to the daily circuit-breaker range.
   return Math.max(-CIRCUIT_CAP, Math.min(CIRCUIT_CAP, changePct));
 }
 
@@ -131,6 +158,8 @@ function updateUI() {
     return;
   }
 
+  renderSentiment();
+
   const item = getPredictionItem(state.model, state.symbol);
 
   if (!item) {
@@ -157,7 +186,7 @@ function updateUI() {
   const changePct = item.change_pct;
   const signal = getSignal(changePct);
   
-  // Apply circuit breaker cap (±10% daily limit for Nepal Stock Exchange)
+  // Apply the daily circuit-breaker limit.
   const cappedItem = applyCircuitBreaker(item);
 
   // Update prediction values with capped prices
@@ -169,26 +198,26 @@ function updateUI() {
   elements.predChange.textContent = `Change: ${formatValue(cappedItem.change)} (${formatPct(cappedItem.change_pct)})`;
   
   // Update date
-  const forecastDate = item.date ? new Date(item.date + "T00:00:00") : null;
-  if (forecastDate && !Number.isNaN(forecastDate.getTime())) {
-    forecastDate.setDate(forecastDate.getDate() + 1);
-    elements.predDate.textContent = forecastDate.toISOString().slice(0, 10);
-  } else {
-    elements.predDate.textContent = item.date || "--";
-  }
-  elements.predModel.textContent = `${state.model} model`;
+  // Prediction files now store the actual target trading date. Display the
+  // ISO date directly so Nepal's UTC offset cannot move it back one day.
+  elements.predDate.textContent = item.date || "--";
+  elements.predModel.textContent = state.model === 'Sentiment-adjusted' ? 'Sentiment-adjusted ensemble (experimental)' : `${state.model} model`;
   
   // Update signal with visual indicators
   elements.signalText.textContent = signal.text;
-  elements.signalDesc.textContent = signal.desc;
+  elements.signalDesc.textContent = state.model === 'Sentiment-adjusted'
+    ? item.sentiment_scope === 'unavailable'
+      ? 'No eligible news at the forecast cutoff. Ensemble price is unchanged.'
+      : `Experimental adjustment: ${formatPct(item.sentiment_adjustment_pct)} using ${item.sentiment_article_count} ${item.sentiment_scope === 'market' ? 'market' : 'stock'} news item(s). Not backtested.`
+    : signal.desc;
   elements.signalBadge.className = `signal-badge ${signal.type}`;
   
   // Update trend indicator
   if (changePct > 0) {
-    elements.trendIndicator.textContent = "\u2191";
+    elements.trendIndicator.textContent = "Up";
     elements.trendIndicator.className = "trend-indicator up";
   } else if (changePct < 0) {
-    elements.trendIndicator.textContent = "\u2193";
+    elements.trendIndicator.textContent = "Down";
     elements.trendIndicator.className = "trend-indicator down";
   } else {
     elements.trendIndicator.textContent = "";
@@ -207,6 +236,95 @@ function updateUI() {
   updateTopStocks();
 
   updateChart(cappedItem);
+}
+
+function sentimentClass(label) {
+  return String(label || "Neutral").toLowerCase();
+}
+
+function formatSentimentScore(value) {
+  const score = Number(value);
+  if (!Number.isFinite(score)) return "0.00";
+  return `${score > 0 ? "+" : ""}${score.toFixed(2)}`;
+}
+
+function formatSentimentTimestamp(timestamp) {
+  if (!timestamp) return "--";
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString();
+}
+
+function getSentimentForSymbol(symbol) {
+  const payload = state.sentiment;
+  if (!payload) return { summary: null, usingMarket: false };
+  const market = payload.market_sentiment || payload.symbols?.NEPSE || null;
+  const specific = payload.symbols?.[symbol];
+  if (specific && Number(specific.article_count) > 0) {
+    return { summary: specific, usingMarket: symbol !== "NEPSE" ? false : true };
+  }
+  return { summary: market, usingMarket: symbol !== "NEPSE" };
+}
+
+function renderSentiment() {
+  if (!elements.sentimentHeadlines) return;
+  const { summary, usingMarket } = getSentimentForSymbol(state.symbol);
+  const payload = state.sentiment;
+  const label = summary?.label || "Neutral";
+  const headlines = Array.isArray(summary?.top_headlines) ? summary.top_headlines.slice(0, 4) : [];
+
+  elements.sentimentTitle.textContent = `${state.symbol || "NEPSE"} sentiment`;
+  elements.sentimentContext.textContent = !payload
+    ? "Sentiment data is unavailable."
+    : state.symbol === "NEPSE"
+      ? "Showing overall NEPSE market coverage."
+    : usingMarket
+      ? "No matched company headlines; showing NEPSE market coverage."
+      : "Recent headlines matched to the selected symbol.";
+  elements.sentimentBadge.textContent = label;
+  elements.sentimentBadge.className = `sentiment-badge ${sentimentClass(label)}`;
+  elements.sentimentScore.textContent = formatSentimentScore(summary?.score);
+  elements.sentimentCount.textContent = String(summary?.article_count || 0);
+  elements.sentimentWindow.textContent = `${payload?.window_hours || 24}h${payload?.window_hours === 72 ? " Weekend" : ""}`;
+  elements.sentimentUpdated.textContent = `Updated: ${formatSentimentTimestamp(payload?.updated_at)}`;
+  elements.sentimentHeadlines.replaceChildren();
+
+  if (!headlines.length) {
+    const empty = document.createElement("p");
+    empty.className = "sentiment-empty";
+    empty.textContent = payload
+      ? "No recent headlines are available for this view."
+      : "Sentiment headlines will appear after the next update.";
+    elements.sentimentHeadlines.appendChild(empty);
+    return;
+  }
+
+  headlines.forEach((headline) => {
+    const item = document.createElement("article");
+    item.className = "sentiment-headline";
+    const link = document.createElement("a");
+    link.textContent = headline.title || "Untitled headline";
+    try {
+      const url = new URL(headline.url, window.location.href);
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+      }
+    } catch (_) {
+      link.removeAttribute("href");
+    }
+    const details = document.createElement("div");
+    details.className = "headline-details";
+    const source = document.createElement("span");
+    source.className = "source-tag";
+    source.textContent = headline.source || "News";
+    const headlineLabel = document.createElement("span");
+    headlineLabel.className = `headline-label ${sentimentClass(headline.label)}`;
+    headlineLabel.textContent = headline.label || "Neutral";
+    details.append(source, headlineLabel);
+    item.append(link, details);
+    elements.sentimentHeadlines.appendChild(item);
+  });
 }
 
 function getPredictionItem(model, symbol) {
@@ -328,8 +446,8 @@ function updateChart(item) {
         {
           label: "Actual Close",
           data: actualSeries,
-          borderColor: state.theme === 'dark' ? "#4ee0c7" : "#20c997",
-          backgroundColor: state.theme === 'dark' ? "rgba(78, 224, 199, 0.15)" : "rgba(32, 201, 151, 0.15)",
+          borderColor: state.theme === 'dark' ? "#34d399" : "#10b981",
+          backgroundColor: state.theme === 'dark' ? "rgba(52, 211, 153, 0.14)" : "rgba(16, 185, 129, 0.08)",
           borderWidth: 2.5,
           pointRadius: 0,
           pointHoverRadius: 6,
@@ -339,8 +457,8 @@ function updateChart(item) {
         {
           label: `${state.model} Predicted`,
           data: predictedSeries,
-          borderColor: state.theme === 'dark' ? "#f4a340" : "#fd7e14",
-          backgroundColor: state.theme === 'dark' ? "rgba(244, 163, 64, 0.15)" : "rgba(253, 126, 20, 0.15)",
+          borderColor: "#f59e0b",
+          backgroundColor: "rgba(245, 158, 11, 0.06)",
           borderWidth: 2.5,
           pointRadius: 2,
           pointHoverRadius: 6,
@@ -373,10 +491,10 @@ function updateChart(item) {
         tooltip: {
           mode: "index",
           intersect: false,
-          backgroundColor: state.theme === 'dark' ? 'rgba(25, 43, 41, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-          titleColor: state.theme === 'dark' ? '#4ee0c7' : '#20c997',
-          bodyColor: state.theme === 'dark' ? '#f4f2ec' : '#212529',
-          borderColor: state.theme === 'dark' ? '#4ee0c7' : '#20c997',
+          backgroundColor: '#1e242b',
+          titleColor: '#ffffff',
+          bodyColor: '#dbe2ea',
+          borderColor: '#1e242b',
           borderWidth: 1,
           padding: 12,
           displayColors: true,
@@ -403,7 +521,7 @@ function updateChart(item) {
             maxTicksLimit: 8,
           },
           grid: {
-            color: state.theme === 'dark' ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.06)",
+            color: state.theme === 'dark' ? "rgba(255, 255, 255, 0.08)" : "#e5e7eb",
             drawBorder: false,
           },
         },
@@ -415,7 +533,7 @@ function updateChart(item) {
             }
           },
           grid: {
-            color: state.theme === 'dark' ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.06)",
+            color: state.theme === 'dark' ? "rgba(255, 255, 255, 0.08)" : "#e5e7eb",
             drawBorder: false,
           },
         },
@@ -477,7 +595,7 @@ function updateModelBadges(item) {
 }
 
 function updatePerformanceMetrics(item) {
-  const mae = state.model === 'LSTM' ? item.lstm_mae : item.xgboost_mae;
+  const mae = state.model === 'Sentiment-adjusted' ? null : state.model === 'LSTM' ? item.lstm_mae : item.xgboost_mae;
   
   // Calculate accuracy based on MAE (lower MAE = higher accuracy)
   let accuracy = "--";
@@ -523,9 +641,11 @@ function setSymbol(symbol) {
   }
   updateFavoriteButton();
   updateUI();
+  updateTopStocks();
 }
 
 function filterStocks(searchTerm) {
+  state.searchTerm = searchTerm.trim().toLowerCase();
   const filtered = state.allSymbols.filter(symbol => 
     symbol.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -541,6 +661,7 @@ function filterStocks(searchTerm) {
   if (filtered.length > 0 && !filtered.includes(state.symbol)) {
     setSymbol(filtered[0]);
   }
+  updateTopStocks();
 }
 
 function toggleFavorite() {
@@ -576,7 +697,7 @@ function renderFavorites() {
     chip.className = 'favorite-chip';
     chip.innerHTML = `
       <span>${symbol}</span>
-      <span class="remove" data-symbol="${symbol}">×</span>
+      <span class="remove" data-symbol="${symbol}">x</span>
     `;
     
     chip.querySelector('span:first-child').addEventListener('click', () => {
@@ -620,15 +741,21 @@ function updateQuickStats() {
 function updateMarketOverview() {
   if (!state.data) return;
   
-  // Market status (simplified - you can enhance with actual market hours)
-  const now = new Date();
-  const hour = now.getHours();
-  const day = now.getDay();
-  
-  if (day === 0 || day === 6) {
+  const nptParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kathmandu',
+    weekday: 'short',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const weekday = nptParts.find((part) => part.type === 'weekday')?.value;
+  const hour = Number(nptParts.find((part) => part.type === 'hour')?.value);
+  const isWeekend = weekday === 'Sat' || weekday === 'Sun';
+  const isFridayAfterClose = weekday === 'Fri' && hour >= 15;
+
+  if (isWeekend || isFridayAfterClose) {
     elements.marketStatus.textContent = "CLOSED";
     elements.marketStatus.style.color = "var(--muted)";
-    elements.marketTime.textContent = "Next: SUNDAY 11:00 AM";
+    elements.marketTime.textContent = "Next: MONDAY 11:00 AM";
   } else if (hour >= 11 && hour < 15) {
     elements.marketStatus.textContent = "OPEN";
     elements.marketStatus.style.color = "var(--success)";
@@ -779,6 +906,53 @@ function updateTopStocks() {
   if (losers.length === 0) {
     elements.topLosersList.innerHTML = '<div class="muted" style="padding: 20px; text-align: center;">No losers predicted</div>';
   }
+
+  const setHighlight = (symbolElement, changeElement, priceElement, stock, isGainer) => {
+    if (!stock) {
+      symbolElement.textContent = '--';
+      changeElement.textContent = '--';
+      priceElement.textContent = 'Rs --';
+      return;
+    }
+    symbolElement.textContent = stock.symbol;
+    changeElement.textContent = `${isGainer && stock.changePct > 0 ? '+' : ''}${stock.changePct.toFixed(2)}%`;
+    priceElement.textContent = `Rs ${formatValue(stock.predictedClose)}`;
+  };
+
+  setHighlight(elements.topGainer, elements.topGainerChange, elements.gainerOnePrice, gainers[0], true);
+  setHighlight(elements.topGainerTwo, elements.topGainerTwoChange, elements.gainerTwoPrice, gainers[1], true);
+  setHighlight(elements.topLoser, elements.topLoserChange, elements.loserOnePrice, losers[0], false);
+  renderWatchlist(stocksWithChanges);
+}
+
+function renderWatchlist(stocksWithChanges) {
+  if (!elements.watchlist) return;
+
+  const bySymbol = new Map(stocksWithChanges.map((stock) => [stock.symbol, stock]));
+  const visibleSymbols = state.allSymbols.filter((symbol) => {
+    const company = COMPANY_NAMES[symbol] || symbol;
+    return symbol.toLowerCase().includes(state.searchTerm) || company.toLowerCase().includes(state.searchTerm);
+  });
+
+  elements.watchlist.innerHTML = '';
+  visibleSymbols.forEach((symbol) => {
+    const stock = bySymbol.get(symbol);
+    const prediction = stock || getPredictionItem(state.model, symbol);
+    const price = stock ? stock.predictedClose : prediction?.predicted_close;
+    const change = stock ? stock.changePct : prediction?.change_pct;
+    const changeClass = change > 0 ? 'positive' : change < 0 ? 'negative' : '';
+    const changeText = Number.isFinite(change) ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : '--';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `watch-row${symbol === state.symbol ? ' active' : ''}`;
+    row.innerHTML = `<span><span class="ticker">${symbol}</span><span class="company">${COMPANY_NAMES[symbol] || 'NEPSE security'}</span></span><span class="watch-price"><b>Rs ${formatValue(price)}</b><span class="${changeClass}">${changeText}</span></span>`;
+    row.addEventListener('click', () => setSymbol(symbol));
+    elements.watchlist.appendChild(row);
+  });
+
+  if (!visibleSymbols.length) {
+    elements.watchlist.innerHTML = '<p class="chart-status">No matching stocks.</p>';
+  }
 }
 
 function exportPredictions() {
@@ -791,7 +965,7 @@ function exportPredictions() {
   let csv = 'Symbol,Model,Date,Predicted Open,Predicted High,Predicted Low,Predicted Close,Change,Change %,Signal\n';
   
   symbols.forEach(symbol => {
-    ['LSTM', 'XGBoost', 'Ensemble'].forEach(model => {
+    ['LSTM', 'XGBoost', 'Ensemble', 'Sentiment-adjusted'].forEach(model => {
       const item = getPredictionItem(model, symbol);
       if (item) {
         const signal = getSignal(item.change_pct);
@@ -839,9 +1013,9 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
   localStorage.setItem('theme', state.theme);
   
-  // Update theme icon
+  // Update the theme label.
   const icon = elements.themeToggle.querySelector('.theme-icon');
-  icon.textContent = state.theme === 'dark' ? '\ud83c\udf19' : '\u2600\ufe0f';
+  icon.textContent = state.theme === 'dark' ? 'L' : 'D';
   
   // Recreate chart with new theme
   if (state.chart && state.data && state.symbol) {
@@ -876,14 +1050,20 @@ function populateSymbols(symbols) {
 
 async function loadData() {
   try {
-    const [predictionsResponse, historyResponse] = await Promise.all([
+    const [predictionsResponse, historyResponse, backtestResponse, sentimentResponse] = await Promise.all([
       fetch("data/predictions.json", { cache: "no-store" }),
       fetch("data/history.json", { cache: "no-store" }),
+      fetch("data/backtest_history.json", { cache: "no-store" }),
+      fetch("data/sentiment.json", { cache: "no-store" }),
     ]);
     state.data = await predictionsResponse.json();
     state.history = historyResponse.ok ? await historyResponse.json() : null;
-    const backtestResponse = await fetch("data/backtest_history.json", { cache: "no-store" });
     state.backtestHistory = backtestResponse.ok ? await backtestResponse.json() : null;
+    try {
+      state.sentiment = sentimentResponse.ok ? await sentimentResponse.json() : null;
+    } catch (_) {
+      state.sentiment = null;
+    }
     const symbols = state.data.symbols || Object.keys(state.data.stocks || {});
     populateSymbols(symbols || []);
     
@@ -901,7 +1081,7 @@ async function loadData() {
 document.documentElement.setAttribute('data-theme', state.theme);
 if (elements.themeToggle) {
   const icon = elements.themeToggle.querySelector('.theme-icon');
-  icon.textContent = state.theme === 'dark' ? '\ud83c\udf19' : '\u2600\ufe0f';
+  icon.textContent = state.theme === 'dark' ? 'L' : 'D';
 }
 
 // Event listeners
@@ -941,6 +1121,29 @@ if (elements.exportBtn) {
 
 if (elements.autoRefreshCheckbox) {
   elements.autoRefreshCheckbox.addEventListener('change', toggleAutoRefresh);
+}
+
+document.querySelectorAll('[data-nav-model]').forEach((button) => {
+  button.addEventListener('click', () => {
+    setModel(button.dataset.navModel);
+    document.querySelectorAll('.nav-link').forEach((item) => item.classList.remove('active'));
+    button.classList.add('active');
+    document.getElementById('dashboard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    elements.sidebar?.classList.remove('open');
+  });
+});
+
+document.querySelectorAll('[data-scroll]').forEach((button) => {
+  button.addEventListener('click', () => {
+    document.getElementById(button.dataset.scroll)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelectorAll('.nav-link').forEach((item) => item.classList.remove('active'));
+    button.classList.add('active');
+    elements.sidebar?.classList.remove('open');
+  });
+});
+
+if (elements.menuBtn) {
+  elements.menuBtn.addEventListener('click', () => elements.sidebar?.classList.toggle('open'));
 }
 
 loadData();

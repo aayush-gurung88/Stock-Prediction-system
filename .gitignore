@@ -1,0 +1,9 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+*.log
+outputs/
+archive/
+2.0.docx
+ArthaVed_Project_Presentation_with_Gantt.pptx
+arthaved 2.0.pdf
