@@ -1,0 +1,35 @@
+{
+  "symbol": "NEPSE",
+  "target": "next trading day close in index points",
+  "train_samples": 163,
+  "test_samples": 41,
+  "train_input_dates": [
+    "2026-01-01",
+    "2026-09-10"
+  ],
+  "test_input_dates": [
+    "2026-09-11",
+    "2026-11-24"
+  ],
+  "test_target_dates": [
+    "2026-09-14",
+    "2026-11-25"
+  ],
+  "train_news_available": 151,
+  "test_news_available": 39,
+  "models": {
+    "price_only": {
+      "mae_points": 12.5408,
+      "rmse_points": 17.9511
+    },
+    "price_and_sentiment": {
+      "mae_points": 13.423,
+      "rmse_points": 18.1692
+    },
+    "previous_close": {
+      "mae_points": 12.8868,
+      "rmse_points": 16.9584
+    }
+  },
+  "limitations": "Single chronological split, historical date-only headlines delayed to next calendar day, market sentiment only; Nepali scoring and historical dataset quality are unvalidated. Missing sentiment is represented by zero plus a separate availability flag. Models have not been deployed."
+}

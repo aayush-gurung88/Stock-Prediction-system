@@ -362,6 +362,16 @@ button {
   color: var(--muted);
   font-size: 12px;
 }
+.metrics > div[hidden] {
+  display: none;
+}
+#metrics-note {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
 .metrics b {
   color: var(--text);
 }

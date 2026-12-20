@@ -2,10 +2,16 @@ import pandas as pd
 import numpy as np
 from xgboost import XGBRegressor
 import os
+import json
+import atexit
+import shutil
+import tempfile
 from datetime import timedelta
+from sentiment.xgboost_features import market_sentiment_for_dates
 
 # Window size for features
 WINDOW_SIZE = 60
+PREDICTION_FILE = os.path.join("predictions", "xgboost_predictions.csv")
 
 
 def next_trading_day(last_date):
@@ -35,7 +41,29 @@ def repair_ohlc(open_price, high_price, low_price, close_price):
     )
 
 
-def create_feature_rows(df, window_size=60):
+def evaluate_close_predictions(base_closes, actual_returns, predicted_returns):
+    """Measure next-day close predictions on a chronological holdout."""
+    base = np.asarray(base_closes, dtype=float)
+    actual_returns = np.asarray(actual_returns, dtype=float)
+    predicted_returns = np.asarray(predicted_returns, dtype=float)
+    if (not len(base) or not (len(base) == len(actual_returns) == len(predicted_returns))
+            or not np.isfinite(base).all() or not np.isfinite(actual_returns).all()
+            or not np.isfinite(predicted_returns).all() or (base <= 0).any()):
+        raise ValueError("Invalid close evaluation inputs")
+    actual = base * (1 + actual_returns)
+    predicted = base * (1 + predicted_returns)
+    if (actual <= 0).any():
+        raise ValueError("Actual close must be positive for evaluation")
+    errors = np.abs(predicted - actual)
+    return {
+        "directional_accuracy_pct": float(np.mean(np.sign(predicted_returns) == np.sign(actual_returns)) * 100),
+        "close_mae": float(np.mean(errors)),
+        "within_one_pct": float(np.mean(errors / actual <= 0.01) * 100),
+        "test_samples": len(base),
+    }
+
+
+def create_feature_rows(df, window_size=60, include_sentiment=False):
     """Create lagged return features without exposing Rupee price levels."""
     df = df.sort_values('date').reset_index(drop=True)
     previous_close = df['close'].shift(1)
@@ -48,13 +76,18 @@ def create_feature_rows(df, window_size=60):
     for lag in range(1, window_size + 1):
         for column in ('open_return', 'high_return', 'low_return', 'close_return'):
             features_df[f'{column}_lag{lag}'] = features_df[column].shift(lag)
+    if include_sentiment:
+        sentiment = market_sentiment_for_dates(df['date'])
+        features_df = pd.concat([features_df, sentiment], axis=1)
     return features_df.replace([np.inf, -np.inf], np.nan)
 
-def create_features(df, window_size=60):
+def create_features(df, window_size=60, include_sentiment=False):
     """
     Create lag features for XGBoost
     """
-    features_df = create_feature_rows(df, window_size)
+    df = df.sort_values('date').reset_index(drop=True)
+    features_df = create_feature_rows(df, window_size, include_sentiment=include_sentiment)
+    features_df['date'] = df['date']
     
     # Tomorrow's OHLC is expressed as a return from today's close.
     features_df['target_open'] = features_df['open_return'].shift(-1)
@@ -86,8 +119,12 @@ def train_and_predict_xgboost(symbol, epochs=100):
     print(f"Loaded {len(df)} days of data")
     
     # Create features
-    features_df = create_features(df, WINDOW_SIZE)
+    features_df = create_features(df, WINDOW_SIZE, include_sentiment=True)
+    # Historical sentiment coverage begins in 2026. Do not train on years of
+    # synthetic missing-news indicators before that dataset begins.
+    features_df = features_df[features_df['date'] >= pd.Timestamp('2026-01-01')]
     print(f"Created features for {len(features_df)} samples")
+    print(f"Samples with market news: {int(features_df['sentiment_available'].sum())}")
     
     # Separate features and targets
     target_cols = ['target_open', 'target_high', 'target_low', 'target_close']
@@ -145,6 +182,16 @@ def train_and_predict_xgboost(symbol, epochs=100):
         test_pred = model.predict(X_test)
         train_mae = np.mean(np.abs(train_pred - y_train))
         test_mae = np.mean(np.abs(test_pred - y_test))
+        if target == 'close':
+            close_metrics = evaluate_close_predictions(
+                features_df['base_close'].iloc[split_index:].values, y_test, test_pred
+            )
+            test_bases = features_df['base_close'].iloc[split_index:].to_numpy(dtype=float)
+            evaluation_rows = [
+                {'input_date': date.strftime('%Y-%m-%d'), 'base': float(base),
+                 'actual': float(base * (1 + actual)), 'predicted': float(base * (1 + pred))}
+                for date, base, actual, pred in zip(features_df['date'].iloc[split_index:], test_bases, y_test, test_pred)
+            ]
         
         models[target] = model
         mae_scores[target] = test_mae
@@ -152,7 +199,7 @@ def train_and_predict_xgboost(symbol, epochs=100):
     
     # Predict the next trading day using the most recent completed day. The
     # training matrix omits that row because its next-day target is unknown.
-    latest_feature_rows = create_feature_rows(df, WINDOW_SIZE).dropna()
+    latest_feature_rows = create_feature_rows(df, WINDOW_SIZE, include_sentiment=True).dropna()
     last_features = latest_feature_rows[feature_cols].iloc[-1].values.reshape(1, -1)
     
     pred_open_return = models['open'].predict(last_features)[0]
@@ -197,7 +244,13 @@ def train_and_predict_xgboost(symbol, epochs=100):
     
     # Save predictions
     forecast_date = next_trading_day(today['date'])
-    save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today['close'], forecast_date)
+    sentiment_row = latest_feature_rows.iloc[-1]
+    print(f"Market sentiment input: {sentiment_row['market_sentiment']:.4f}; "
+          f"news available: {int(sentiment_row['sentiment_available'])}")
+    save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today['close'], forecast_date,
+                            sentiment_row['market_sentiment'], int(sentiment_row['sentiment_available']),
+                            today['date'], close_metrics,
+                            features_df['date'].iloc[split_index], features_df['date'].iloc[-1], evaluation_rows)
     
     return {
         'symbol': symbol,
@@ -212,12 +265,14 @@ def train_and_predict_xgboost(symbol, epochs=100):
         'mae_close': mae_scores['close']
     }
 
-def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today_close, forecast_date):
+def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, today_close, forecast_date,
+                            market_sentiment=None, sentiment_available=None, sentiment_input_date=None,
+                            evaluation=None, evaluation_start=None, evaluation_end=None, evaluation_rows=None):
     """
     Save XGBoost predictions to CSV
     """
     os.makedirs("predictions", exist_ok=True)
-    pred_file = "predictions/xgboost_predictions.csv"
+    pred_file = PREDICTION_FILE
     
     new_row = {
         "date": forecast_date.strftime("%Y-%m-%d"),
@@ -230,6 +285,22 @@ def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, 
         "change": pred_close - today_close,
         "change_pct": ((pred_close - today_close) / today_close) * 100
     }
+    new_row.update({
+        "market_sentiment": market_sentiment,
+        "sentiment_available": sentiment_available,
+        "sentiment_input_date": sentiment_input_date.strftime("%Y-%m-%d") if sentiment_input_date is not None else "",
+        "forecast_variant": "market_sentiment_input_v1",
+    })
+    if evaluation is not None:
+        new_row.update({
+            "evaluation_directional_accuracy_pct": evaluation["directional_accuracy_pct"],
+            "evaluation_close_mae": evaluation["close_mae"],
+            "evaluation_within_one_pct": evaluation["within_one_pct"],
+            "evaluation_test_samples": evaluation["test_samples"],
+            "evaluation_input_start": evaluation_start.strftime("%Y-%m-%d"),
+            "evaluation_input_end": evaluation_end.strftime("%Y-%m-%d"),
+            "evaluation_rows": json.dumps(evaluation_rows, separators=(',', ':'), allow_nan=False),
+        })
     
     if os.path.exists(pred_file):
         preds_df = pd.read_csv(pred_file)
@@ -246,6 +317,15 @@ def save_xgboost_prediction(symbol, pred_open, pred_high, pred_low, pred_close, 
     print(f"Prediction saved to {pred_file}")
 
 if __name__ == "__main__":
+    os.makedirs("predictions", exist_ok=True)
+    final_prediction_file = PREDICTION_FILE
+    temporary_fd, PREDICTION_FILE = tempfile.mkstemp(prefix="xgboost_staged_", suffix=".csv", dir="predictions")
+    os.close(temporary_fd)
+    if os.path.exists(final_prediction_file):
+        shutil.copyfile(final_prediction_file, PREDICTION_FILE)
+    else:
+        os.remove(PREDICTION_FILE)
+    atexit.register(lambda: os.remove(PREDICTION_FILE) if os.path.exists(PREDICTION_FILE) else None)
     # Diverse stocks from different sectors
     symbols = [
         # Index
@@ -295,3 +375,5 @@ if __name__ == "__main__":
     if failed_symbols:
         print(f"XGBoost prediction failed for: {', '.join(failed_symbols)}")
         raise SystemExit(1)
+    os.replace(PREDICTION_FILE, final_prediction_file)
+    print(f"Published {len(results)} XGBoost predictions to {final_prediction_file}")

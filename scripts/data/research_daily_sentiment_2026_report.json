@@ -1,0 +1,106 @@
+{
+  "dataset_url": "https://huggingface.co/datasets/Vasu911/nepse-news-datasets/resolve/main/clean/news_sentiment.csv",
+  "dataset_sha256": "80323b11f7029c946297efe5e85dbc0fb2d438e7504754105aa7a9658f72e7d5",
+  "start": "2026-01-01",
+  "end": "2026-11-25",
+  "matched_headlines": 643,
+  "symbols": {
+    "NEPSE": {
+      "trading_dates": 205,
+      "with_news": 191,
+      "missing_news": 14
+    },
+    "NABIL": {
+      "trading_dates": 205,
+      "with_news": 4,
+      "missing_news": 201
+    },
+    "NICA": {
+      "trading_dates": 205,
+      "with_news": 2,
+      "missing_news": 203
+    },
+    "SBI": {
+      "trading_dates": 205,
+      "with_news": 1,
+      "missing_news": 204
+    },
+    "EBL": {
+      "trading_dates": 205,
+      "with_news": 1,
+      "missing_news": 204
+    },
+    "KBL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "ADBL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "CHCL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "UPPER": {
+      "trading_dates": 205,
+      "with_news": 3,
+      "missing_news": 202
+    },
+    "NHPC": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "API": {
+      "trading_dates": 205,
+      "with_news": 2,
+      "missing_news": 203
+    },
+    "SHPC": {
+      "trading_dates": 205,
+      "with_news": 1,
+      "missing_news": 204
+    },
+    "GUFL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "GFCL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "NLIC": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "SICL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "HEI": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "OHL": {
+      "trading_dates": 205,
+      "with_news": 0,
+      "missing_news": 205
+    },
+    "SHL": {
+      "trading_dates": 205,
+      "with_news": 2,
+      "missing_news": 203
+    }
+  },
+  "availability_rule": "Date-only headlines are available from the next calendar day. Each trading-date row covers news from the previous trading date through the day before the current date.",
+  "limitations": "Research-only publisher content; model-scored headlines; missing news is not neutral; company matching uses existing aliases."
+}

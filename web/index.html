@@ -21,7 +21,7 @@
         <p>Market Status</p>
         <strong><span class="status-dot"></span><span id="market-status">CLOSED</span></strong>
         <div class="status-rule"></div>
-        <p>Avg. Accuracy</p>
+        <p>Avg. Direction Accuracy</p>
         <div class="accuracy-line"><b id="avg-accuracy">--</b><span id="market-time">--</span></div>
       </section>
       <nav class="side-nav">
@@ -29,7 +29,6 @@
         <button class="nav-link" data-nav-model="LSTM"><span>LSTM Model</span></button>
         <button class="nav-link" data-nav-model="XGBoost"><span>XGBoost Model</span></button>
         <button class="nav-link" data-nav-model="Ensemble"><span>Ensemble Model</span></button>
-        <button class="nav-link" data-nav-model="Sentiment-adjusted"><span>Sentiment-adjusted</span></button>
         <button class="nav-link" data-scroll="chart-card"><span>Backtest History</span></button>
         <button class="nav-link" data-scroll="watchlist-card"><span>Watchlist</span></button>
       </nav>
@@ -40,7 +39,7 @@
       <header class="topbar">
         <div class="search-field"><input id="stock-search" class="stock-search" type="search" placeholder="Search stocks... (Cmd+K)" aria-label="Search stocks" /><select id="symbol-select" aria-label="Stock symbol"></select></div>
         <div class="top-actions">
-          <div class="model-toggle" role="tablist"><button class="toggle active" data-model="LSTM">LSTM</button><button class="toggle" data-model="XGBoost">XGBoost</button><button class="toggle" data-model="Ensemble">Ensemble</button><button class="toggle" data-model="Sentiment-adjusted">Sentiment-adjusted</button></div>
+          <div class="model-toggle" role="tablist"><button class="toggle active" data-model="LSTM">LSTM</button><button class="toggle" data-model="XGBoost">XGBoost</button><button class="toggle" data-model="Ensemble">Ensemble</button></div>
           <button id="refresh-btn" class="icon-button" title="Refresh data">R</button>
           <button id="theme-toggle" class="icon-button" title="Toggle dark mode"><span class="theme-icon">D</span></button>
           <button id="export-btn" class="visually-hidden">Export</button><input id="auto-refresh" class="visually-hidden" type="checkbox" />
@@ -53,7 +52,7 @@
           <article class="highlight-card"><div class="highlight-top"><span>Top Gainer</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark positive" aria-hidden="true"><path d="M1 19 11 15 19 17 29 7 39 12 51 8 63 2" /></svg></div><strong id="top-gainer">--</strong><div class="highlight-bottom"><b id="gainer-one-price">Rs --</b><em class="positive-pill" id="top-gainer-change">--</em></div></article>
           <article class="highlight-card"><div class="highlight-top"><span>Top Gainer</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark positive" aria-hidden="true"><path d="M1 20 11 16 20 10 29 13 40 7 50 10 63 2" /></svg></div><strong id="top-gainer-two">--</strong><div class="highlight-bottom"><b id="gainer-two-price">Rs --</b><em class="positive-pill" id="top-gainer-two-change">--</em></div></article>
           <article class="highlight-card"><div class="highlight-top"><span>Top Loser</span><svg width="64" height="24" viewBox="0 0 64 24" class="spark negative" aria-hidden="true"><path d="M1 4 11 8 20 6 30 13 40 11 51 18 63 22" /></svg></div><strong id="top-loser">--</strong><div class="highlight-bottom"><b id="loser-one-price">Rs --</b><em class="negative-pill" id="top-loser-change">--</em></div></article>
-          <article id="model-metrics" class="highlight-card metrics"><div class="highlight-top"><span>Model Metrics</span><small id="updated-time">Updated: --</small></div><div><span>Accuracy</span><b id="model-accuracy">--</b></div><div><span>MAE</span><b id="model-mae">--</b></div><div><span>Confidence</span><b id="model-confidence">--</b></div></article>
+          <article id="model-metrics" class="highlight-card metrics"><div class="highlight-top"><span>Model Metrics</span><small id="updated-time">Updated: --</small></div><div><span id="accuracy-label">Accuracy</span><b id="model-accuracy">--</b></div><div><span>MAE</span><b id="model-mae">--</b></div><div><span>Confidence</span><b id="model-confidence">--</b></div><div id="within-one-row" hidden><span>Within 1% (test)</span><b id="within-one-value">--</b></div><small id="metrics-note"></small></article>
         </section>
 
         <section class="workspace">

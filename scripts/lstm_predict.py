@@ -1,4 +1,6 @@
 import argparse
+import atexit
+import json
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
@@ -6,7 +8,11 @@ from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense, Dropout
 from tensorflow.keras.optimizers import Adam
 import os
+import shutil
+import tempfile
+import tensorflow as tf
 from datetime import timedelta
+from sentiment.xgboost_features import HISTORICAL, market_sentiment_for_dates
 
 # LSTM window size (number of days to look back)
 WINDOW_SIZE = 60
@@ -49,33 +55,36 @@ def repair_ohlc(open_price, high_price, low_price, close_price):
 
 
 def prepare_data(df, window_size=60):
-    """Prepare sequences of OHLC returns, not absolute Rupee price levels."""
-    df['date'] = pd.to_datetime(df['date'], unit='s')
+    """Build chronological return and as-of market sentiment sequences."""
+    df = df.copy()
+    df['date'] = pd.to_datetime(df['date'], unit='s', utc=True).dt.tz_localize(None)
     df = df.sort_values('date').reset_index(drop=True)
-
-    previous_close = df['close'].shift(1)
-    return_frame = pd.DataFrame({
-        column: (df[column] / previous_close) - 1.0
-        for column in ('open', 'high', 'low', 'close')
-    }).replace([np.inf, -np.inf], np.nan).dropna().reset_index(drop=True)
-    base_closes = df['close'].iloc[1:].to_numpy(dtype=float)
-    train_row_count = int(len(return_frame) * 0.8)
-    if train_row_count <= window_size or train_row_count >= len(return_frame):
-        raise ValueError("Not enough rows to create separate training and test sequences")
-
-    # Scaling is applied to returns only and fitted on the training period.
-    scaler = MinMaxScaler(feature_range=(0, 1))
-    scaler.fit(return_frame.iloc[:train_row_count])
-    scaled_data = scaler.transform(return_frame)
-
-    X, y = [], []
-    for i in range(window_size, len(scaled_data)):
-        X.append(scaled_data[i-window_size:i])
-        y.append(scaled_data[i])
-    X = np.array(X)
-    y = np.array(y)
-    train_size = train_row_count - window_size
-    return X, y, scaler, scaled_data, train_size, base_closes
+    if df['date'].duplicated().any():
+        raise ValueError('Duplicate market-data dates')
+    history = pd.read_csv(HISTORICAL)
+    history = history[history['symbol'] == 'NEPSE']
+    if history.empty:
+        raise ValueError('Historical market sentiment is unavailable')
+    first_day = pd.to_datetime(history['date']).min()
+    market = market_sentiment_for_dates(df['date'])
+    returns = df[['open', 'high', 'low', 'close']].div(df['close'].shift(1), axis=0).sub(1)
+    returns = returns.replace([np.inf, -np.inf], np.nan)
+    indices = [i for i in range(window_size + 1, len(df))
+               if df['date'].iloc[i] >= first_day
+               and not returns.iloc[i-window_size:i+1].isna().any().any()
+               and df['close'].iloc[i-1] > 0]
+    if len(indices) < 60:
+        raise ValueError('Not enough matching examples for chronological training and testing')
+    split = int(len(indices) * 0.8)
+    training_rows = np.unique(np.concatenate([np.arange(i-window_size, i+1) for i in indices[:split]]))
+    scaler = MinMaxScaler().fit(returns.iloc[training_rows])
+    scaled = scaler.transform(returns.fillna(0))
+    features = np.column_stack((scaled, market.to_numpy(dtype=float)))
+    X = np.asarray([features[i-window_size:i] for i in indices])
+    y = np.asarray([scaled[i] for i in indices])
+    if returns.iloc[-window_size:].isna().any().any() or df['close'].iloc[-1] <= 0:
+        raise ValueError('Latest forecast window contains invalid prices')
+    return df, market, X, y, scaler, features, split, np.asarray(indices)
 
 def build_lstm_model(input_shape):
     """
@@ -95,7 +104,7 @@ def build_lstm_model(input_shape):
     model.compile(optimizer=Adam(learning_rate=0.001), loss='mse', metrics=['mae'])
     return model
 
-def train_and_predict(symbol, epochs=50, batch_size=32):
+def train_and_predict(symbol, epochs=50, batch_size=32, pred_file='predictions/lstm_predictions.csv'):
     """
     Train LSTM and predict tomorrow's prices
     """
@@ -114,7 +123,7 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
     
     # Prepare return targets. Each target represents tomorrow's movement
     # relative to the latest completed close, not an absolute price level.
-    X, y, scaler, scaled_data, train_size, base_closes = prepare_data(df, WINDOW_SIZE)
+    df, market, X, y, scaler, features, train_size, indices = prepare_data(df, WINDOW_SIZE)
     print(f"Prepared {len(X)} training sequences")
     
     # Split into train and test
@@ -125,6 +134,8 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
     print(f"Test set: {len(X_test)} samples")
     
     # Build and train model
+    tf.keras.backend.clear_session()
+    tf.keras.utils.set_random_seed(42)
     model = build_lstm_model((X.shape[1], X.shape[2]))
     print(f"\nTraining LSTM model...")
     
@@ -133,6 +144,7 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
         validation_data=(X_test, y_test),
         epochs=epochs,
         batch_size=batch_size,
+        shuffle=False,
         verbose=1
     )
     
@@ -141,7 +153,10 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
     print(f"\nTest Loss: {test_loss:.6f}")
     test_returns = scaler.inverse_transform(y_test)
     test_pred_returns = scaler.inverse_transform(model.predict(X_test, verbose=0))
-    test_bases = base_closes[WINDOW_SIZE + train_size:WINDOW_SIZE + len(X)]
+    test_indices = indices[train_size:]
+    test_bases = df['close'].iloc[test_indices - 1].to_numpy(dtype=float)
+    actual_close = df['close'].iloc[test_indices].to_numpy(dtype=float)
+    predicted_close = test_bases * (1 + test_pred_returns[:, 3])
     close_mae_rupees = np.mean(np.abs(
         test_bases * (1 + test_pred_returns[:, 3])
         - test_bases * (1 + test_returns[:, 3])
@@ -152,7 +167,7 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
     # Predict tomorrow
     # X[-1] ends one day before the most recent row because it was built for
     # evaluation. The latest 60 rows are the correct input for a future day.
-    last_sequence = scaled_data[-WINDOW_SIZE:].reshape(1, WINDOW_SIZE, 4)
+    last_sequence = features[-WINDOW_SIZE:].reshape(1, WINDOW_SIZE, features.shape[1])
     predicted_returns = scaler.inverse_transform(model.predict(last_sequence, verbose=0))[0]
     # Get today's actual values
     today = df.iloc[-1]
@@ -186,7 +201,24 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
     
     # Save prediction
     forecast_date = next_trading_day(today['date'])
-    save_prediction(symbol, prediction, today['close'], forecast_date)
+    metadata = {
+        'forecast_variant': 'market_sentiment_input_v1',
+        'market_sentiment': float(market['market_sentiment'].iloc[-1]),
+        'sentiment_available': int(market['sentiment_available'].iloc[-1]),
+        'sentiment_input_date': today['date'].strftime('%Y-%m-%d'),
+        'evaluation_directional_accuracy_pct': float(np.mean(np.sign(predicted_close-test_bases) == np.sign(actual_close-test_bases)) * 100),
+        'evaluation_close_mae': float(close_mae_rupees),
+        'evaluation_within_one_pct': float(np.mean(np.abs(predicted_close-actual_close) / actual_close <= 0.01) * 100),
+        'evaluation_test_samples': len(test_indices),
+        'evaluation_input_start': df['date'].iloc[test_indices[0] - 1].strftime('%Y-%m-%d'),
+        'evaluation_input_end': df['date'].iloc[test_indices[-1] - 1].strftime('%Y-%m-%d'),
+        'evaluation_rows': json.dumps([
+            {'input_date': df['date'].iloc[index - 1].strftime('%Y-%m-%d'),
+             'base': float(base), 'actual': float(actual), 'predicted': float(pred)}
+            for index, base, actual, pred in zip(test_indices, test_bases, actual_close, predicted_close)
+        ], separators=(',', ':'), allow_nan=False),
+    }
+    save_prediction(symbol, prediction, today['close'], forecast_date, metadata, pred_file)
     
     return {
         'symbol': symbol,
@@ -199,12 +231,11 @@ def train_and_predict(symbol, epochs=50, batch_size=32):
         'change_pct': change_pct
     }
 
-def save_prediction(symbol, prediction, today_close, forecast_date):
+def save_prediction(symbol, prediction, today_close, forecast_date, metadata=None, pred_file='predictions/lstm_predictions.csv'):
     """
     Save predictions to CSV
     """
     os.makedirs("predictions", exist_ok=True)
-    pred_file = "predictions/lstm_predictions.csv"
     
     new_row = {
         "date": forecast_date.strftime("%Y-%m-%d"),
@@ -217,6 +248,7 @@ def save_prediction(symbol, prediction, today_close, forecast_date):
         "change": prediction[3] - today_close,
         "change_pct": ((prediction[3] - today_close) / today_close) * 100
     }
+    new_row.update(metadata or {})
     
     if os.path.exists(pred_file):
         preds_df = pd.read_csv(pred_file)
@@ -248,14 +280,21 @@ def main():
     print(f"LSTM Predictions for {len(symbols)} stocks")
     print(f"{'='*60}\n")
     
+    os.makedirs('predictions', exist_ok=True)
+    destination = 'predictions/lstm_predictions.csv'
+    handle, staged = tempfile.mkstemp(prefix='lstm_', suffix='.csv', dir='predictions')
+    os.close(handle)
+    atexit.register(lambda: os.path.exists(staged) and os.unlink(staged))
+    if os.path.exists(destination):
+        shutil.copyfile(destination, staged)
+    else:
+        os.unlink(staged)
     results = []
     failed_symbols = []
     for i, symbol in enumerate(symbols, 1):
         print(f"\n[{i}/{len(symbols)}] Processing {symbol}...")
         try:
-            # A larger batch retains the 30-epoch configuration while making
-            # full-universe CPU retraining practical.
-            result = train_and_predict(symbol, epochs=30, batch_size=256)
+            result = train_and_predict(symbol, epochs=50, batch_size=32, pred_file=staged)
             if result:
                 results.append(result)
             else:
@@ -275,8 +314,11 @@ def main():
 
     if failed_symbols:
         print(f"LSTM prediction failed for: {', '.join(failed_symbols)}")
+        if os.path.exists(staged):
+            os.unlink(staged)
         return 1
 
+    os.replace(staged, destination)
     return 0
 
 

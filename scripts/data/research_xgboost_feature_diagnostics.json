@@ -1,0 +1,201 @@
+{
+  "target": "NEPSE next-day close",
+  "seeds": [
+    7,
+    19,
+    42
+  ],
+  "note": "Exploratory repeated-seed comparison, not independent confirmation. Validation and holdout were both inspected. Sentiment estimates and historical dates have known limitations.",
+  "partitions": {
+    "validation": {
+      "train": 130,
+      "test": 33,
+      "test_target_start": "2026-07-24",
+      "test_target_end": "2026-09-11",
+      "settings": {
+        "full": {
+          "price_feature_count": 245,
+          "column_sampling": 0.8,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 31.2025,
+              "price_and_sentiment": 31.9597,
+              "sentiment_splits": 0,
+              "availability_splits": 0
+            },
+            {
+              "seed": 19,
+              "price": 30.6872,
+              "price_and_sentiment": 27.9809,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            },
+            {
+              "seed": 42,
+              "price": 23.8926,
+              "price_and_sentiment": 29.7092,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            }
+          ],
+          "mean_price_mae": 28.5941,
+          "mean_sentiment_mae": 29.8833
+        },
+        "full_all_columns": {
+          "price_feature_count": 245,
+          "column_sampling": 1.0,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 34.4273,
+              "price_and_sentiment": 34.2487,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            },
+            {
+              "seed": 19,
+              "price": 32.6954,
+              "price_and_sentiment": 32.3904,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            },
+            {
+              "seed": 42,
+              "price": 31.8409,
+              "price_and_sentiment": 31.6506,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            }
+          ],
+          "mean_price_mae": 32.9879,
+          "mean_sentiment_mae": 32.7632
+        },
+        "reduced": {
+          "price_feature_count": 17,
+          "column_sampling": 0.8,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 16.6998,
+              "price_and_sentiment": 16.8973,
+              "sentiment_splits": 62,
+              "availability_splits": 0
+            },
+            {
+              "seed": 19,
+              "price": 16.2994,
+              "price_and_sentiment": 16.5313,
+              "sentiment_splits": 66,
+              "availability_splits": 0
+            },
+            {
+              "seed": 42,
+              "price": 17.6447,
+              "price_and_sentiment": 16.8858,
+              "sentiment_splits": 60,
+              "availability_splits": 0
+            }
+          ],
+          "mean_price_mae": 16.8813,
+          "mean_sentiment_mae": 16.7715
+        }
+      }
+    },
+    "holdout": {
+      "train": 163,
+      "test": 41,
+      "test_target_start": "2026-09-14",
+      "test_target_end": "2026-11-25",
+      "settings": {
+        "full": {
+          "price_feature_count": 245,
+          "column_sampling": 0.8,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 13.4983,
+              "price_and_sentiment": 13.1442,
+              "sentiment_splits": 2,
+              "availability_splits": 0
+            },
+            {
+              "seed": 19,
+              "price": 14.2201,
+              "price_and_sentiment": 13.5878,
+              "sentiment_splits": 2,
+              "availability_splits": 0
+            },
+            {
+              "seed": 42,
+              "price": 12.5408,
+              "price_and_sentiment": 13.423,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            }
+          ],
+          "mean_price_mae": 13.4197,
+          "mean_sentiment_mae": 13.385
+        },
+        "full_all_columns": {
+          "price_feature_count": 245,
+          "column_sampling": 1.0,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 14.7841,
+              "price_and_sentiment": 14.7841,
+              "sentiment_splits": 0,
+              "availability_splits": 0
+            },
+            {
+              "seed": 19,
+              "price": 14.0077,
+              "price_and_sentiment": 13.9323,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            },
+            {
+              "seed": 42,
+              "price": 14.7715,
+              "price_and_sentiment": 14.8611,
+              "sentiment_splits": 1,
+              "availability_splits": 0
+            }
+          ],
+          "mean_price_mae": 14.5211,
+          "mean_sentiment_mae": 14.5258
+        },
+        "reduced": {
+          "price_feature_count": 17,
+          "column_sampling": 0.8,
+          "runs": [
+            {
+              "seed": 7,
+              "price": 14.0301,
+              "price_and_sentiment": 13.2098,
+              "sentiment_splits": 61,
+              "availability_splits": 1
+            },
+            {
+              "seed": 19,
+              "price": 13.4752,
+              "price_and_sentiment": 13.3052,
+              "sentiment_splits": 57,
+              "availability_splits": 2
+            },
+            {
+              "seed": 42,
+              "price": 13.7183,
+              "price_and_sentiment": 14.6582,
+              "sentiment_splits": 75,
+              "availability_splits": 1
+            }
+          ],
+          "mean_price_mae": 13.7412,
+          "mean_sentiment_mae": 13.7244
+        }
+      }
+    }
+  }
+}

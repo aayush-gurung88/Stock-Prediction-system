@@ -1,0 +1,36 @@
+{
+  "symbol": "NEPSE",
+  "target": "next trading day close in index points",
+  "training_samples": 164,
+  "test_samples": 41,
+  "epochs": 50,
+  "window_size": 60,
+  "seed": 42,
+  "training_target_dates": [
+    "2026-01-01",
+    "2026-09-11"
+  ],
+  "test_target_dates": [
+    "2026-09-14",
+    "2026-11-25"
+  ],
+  "test_latest_input_sentiment_available": 39,
+  "models": {
+    "price_only": {
+      "mae_points": 17.537,
+      "rmse_points": 22.0897,
+      "directional_accuracy_pct": 39.02
+    },
+    "price_and_sentiment": {
+      "mae_points": 14.2892,
+      "rmse_points": 18.6139,
+      "directional_accuracy_pct": 39.02
+    },
+    "previous_close": {
+      "mae_points": 12.8868,
+      "rmse_points": 16.9584,
+      "directional_accuracy_pct": 0.0
+    }
+  },
+  "limitations": "One chronological split and one seed; market-wide sentiment only; historical dates lack times and are delayed to the next calendar day. Nepali sentiment quality is unvalidated. These experimental models are not deployed."
+}

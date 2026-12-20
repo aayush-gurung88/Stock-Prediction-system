@@ -201,14 +201,14 @@ function updateUI() {
   // Prediction files now store the actual target trading date. Display the
   // ISO date directly so Nepal's UTC offset cannot move it back one day.
   elements.predDate.textContent = item.date || "--";
-  elements.predModel.textContent = state.model === 'Sentiment-adjusted' ? 'Sentiment-adjusted ensemble (experimental)' : `${state.model} model`;
+  elements.predModel.textContent = `${state.model} model`;
   
   // Update signal with visual indicators
   elements.signalText.textContent = signal.text;
-  elements.signalDesc.textContent = state.model === 'Sentiment-adjusted'
-    ? item.sentiment_scope === 'unavailable'
-      ? 'No eligible news at the forecast cutoff. Ensemble price is unchanged.'
-      : `Experimental adjustment: ${formatPct(item.sentiment_adjustment_pct)} using ${item.sentiment_article_count} ${item.sentiment_scope === 'market' ? 'market' : 'stock'} news item(s). Not backtested.`
+  elements.signalDesc.textContent = ['LSTM', 'XGBoost'].includes(state.model) && item.forecast_variant === 'market_sentiment_input_v1'
+    ? item.sentiment_available
+      ? `${state.model} uses market sentiment ${formatSentimentScore(item.market_sentiment)} available before ${item.sentiment_input_date}.`
+      : `${state.model} uses a missing-news indicator for this forecast.`
     : signal.desc;
   elements.signalBadge.className = `signal-badge ${signal.type}`;
   
@@ -437,6 +437,9 @@ function updateChart(item) {
   } else {
     elements.chartStatus.textContent = "";
   }
+  if (state.data?.models?.[state.model === 'Ensemble' ? 'XGBoost' : state.model]?.[state.symbol]?.forecast_variant === 'market_sentiment_input_v1') {
+    elements.chartStatus.textContent = 'Historical backtest uses price-only models; the current forecast includes sentiment.';
+  }
 
   const config = {
     type: "line",
@@ -595,7 +598,26 @@ function updateModelBadges(item) {
 }
 
 function updatePerformanceMetrics(item) {
-  const mae = state.model === 'Sentiment-adjusted' ? null : state.model === 'LSTM' ? item.lstm_mae : item.xgboost_mae;
+  const accuracyLabel = document.getElementById('accuracy-label');
+  const withinRow = document.getElementById('within-one-row');
+  const withinValue = document.getElementById('within-one-value');
+  const metricsNote = document.getElementById('metrics-note');
+  if ((['LSTM', 'XGBoost'].includes(state.model) && item.forecast_variant === 'market_sentiment_input_v1') || state.model === 'Ensemble') {
+    const evaluation = item.evaluation;
+    accuracyLabel.textContent = 'Direction accuracy';
+    withinRow.hidden = false;
+    elements.modelAccuracy.textContent = evaluation ? `${evaluation.directional_accuracy_pct.toFixed(1)}%` : '--';
+    elements.modelMae.textContent = evaluation ? `${state.symbol === 'NEPSE' ? '' : 'Rs '}${evaluation.close_mae.toFixed(2)}${state.symbol === 'NEPSE' ? ' pts' : ''}` : '--';
+    elements.modelConfidence.textContent = 'Not calibrated';
+    withinValue.textContent = evaluation ? `${evaluation.within_one_pct.toFixed(1)}%` : '--';
+    metricsNote.textContent = evaluation ? `Held-out test: ${evaluation.test_samples} forecasts (${evaluation.input_start} to ${evaluation.input_end} input dates)` : 'Evaluation unavailable';
+    elements.updatedTime.textContent = item.date ? `Forecast: ${item.date}` : 'Forecast: --';
+    return;
+  }
+  accuracyLabel.textContent = 'Accuracy';
+  withinRow.hidden = true;
+  metricsNote.textContent = '';
+  const mae = state.model === 'LSTM' ? item.lstm_mae : item.xgboost_mae;
   
   // Calculate accuracy based on MAE (lower MAE = higher accuracy)
   let accuracy = "--";
@@ -773,17 +795,14 @@ function updateMarketOverview() {
   
   symbols.forEach(symbol => {
     const item = getPredictionItem(state.model, symbol);
-    if (item && item.lstm_mae !== null && item.xgboost_mae !== null && item.today_close) {
-      const mae = state.model === 'LSTM' ? item.lstm_mae : item.xgboost_mae;
-      const accuracyPct = Math.max(0, Math.min(100, 100 - (mae / item.today_close * 100)));
-      totalAccuracy += accuracyPct;
+    if (item?.evaluation && Number.isFinite(item.evaluation.directional_accuracy_pct)) {
+      totalAccuracy += item.evaluation.directional_accuracy_pct;
       count++;
     }
   });
   
-  if (count > 0) {
-    elements.avgAccuracy.textContent = (totalAccuracy / count).toFixed(1) + "%";
-  }
+  elements.avgAccuracy.textContent = count ? (totalAccuracy / count).toFixed(1) + "%" : "--";
+  elements.avgAccuracy.title = `Average held-out direction accuracy across ${count} tracked symbols`;
   
   // Find top gainer and loser
   let maxChange = -Infinity;
@@ -965,7 +984,7 @@ function exportPredictions() {
   let csv = 'Symbol,Model,Date,Predicted Open,Predicted High,Predicted Low,Predicted Close,Change,Change %,Signal\n';
   
   symbols.forEach(symbol => {
-    ['LSTM', 'XGBoost', 'Ensemble', 'Sentiment-adjusted'].forEach(model => {
+    ['LSTM', 'XGBoost', 'Ensemble'].forEach(model => {
       const item = getPredictionItem(model, symbol);
       if (item) {
         const signal = getSignal(item.change_pct);

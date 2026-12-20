@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 
 import pandas as pd
-from sentiment.forecast_adjustment import build_adjusted
+from sentiment.ensemble_evaluation import evaluate_ensemble
 
 
 ACTIVE_SYMBOLS = {
@@ -47,6 +47,35 @@ def load_latest_predictions(csv_path, model_name):
             "change": float(row.get("change", "nan")),
             "change_pct": float(row.get("change_pct", "nan")),
         }
+        if row.get("forecast_variant") == "market_sentiment_input_v1":
+            results[row["symbol"]].update({
+                "forecast_variant": row["forecast_variant"],
+                "market_sentiment": float(row["market_sentiment"]),
+                "sentiment_available": int(row["sentiment_available"]),
+                "sentiment_input_date": str(row["sentiment_input_date"]),
+            })
+            metric_columns = (
+                "evaluation_directional_accuracy_pct", "evaluation_close_mae",
+                "evaluation_within_one_pct", "evaluation_test_samples",
+                "evaluation_input_start", "evaluation_input_end",
+            )
+            if all(pd.notna(row.get(column)) for column in metric_columns):
+                accuracy = float(row["evaluation_directional_accuracy_pct"])
+                mae = float(row["evaluation_close_mae"])
+                within = float(row["evaluation_within_one_pct"])
+                samples = int(row["evaluation_test_samples"])
+                if not (0 <= accuracy <= 100 and 0 <= within <= 100 and mae >= 0 and samples > 0):
+                    raise ValueError(f"Invalid {model_name} evaluation metrics for {row['symbol']}")
+                results[row["symbol"]]["evaluation"] = {
+                    "directional_accuracy_pct": accuracy,
+                    "close_mae": mae,
+                    "within_one_pct": within,
+                    "test_samples": samples,
+                    "input_start": str(row["evaluation_input_start"]),
+                    "input_end": str(row["evaluation_input_end"]),
+                }
+            if pd.notna(row.get('evaluation_rows')):
+                results[row['symbol']]['_evaluation_rows'] = json.loads(row['evaluation_rows'])
 
     return results
 
@@ -158,6 +187,10 @@ def build_ensemble(lstm_data, xgb_data, target_date):
             "change": change,
             "change_pct": change_pct,
         }
+        if l and x and l.get('_evaluation_rows') and x.get('_evaluation_rows'):
+            evaluation = evaluate_ensemble(l['_evaluation_rows'], x['_evaluation_rows'])
+            if evaluation:
+                ensemble[symbol]['evaluation'] = evaluation
 
     return ensemble
 
@@ -280,6 +313,9 @@ def main():
     xgb_data = load_latest_predictions(xgb_csv, "XGBoost")
     target_date = validate_target_dates(lstm_data, xgb_data)
     ensemble = build_ensemble(lstm_data, xgb_data, target_date)
+    for model in (lstm_data, xgb_data):
+        for item in model.values():
+            item.pop('_evaluation_rows', None)
 
     print("Loading model accuracy data...")
     accuracy_data = load_model_accuracy()
@@ -288,11 +324,23 @@ def main():
     lstm_data = add_accuracy_info(lstm_data, accuracy_data)
     xgb_data = add_accuracy_info(xgb_data, accuracy_data)
     ensemble = add_accuracy_info(ensemble, accuracy_data)
-    adjusted = build_adjusted(
-        ensemble, os.path.join(base_dir, "data"),
-        os.path.join(base_dir, "data", "news_scored.csv"),
-    )
-
+    sentiment_variants = [item.get("forecast_variant") == "market_sentiment_input_v1" for item in xgb_data.values()]
+    if any(sentiment_variants) and not all(sentiment_variants):
+        raise ValueError("Forecast export blocked; XGBoost mixes price-only and sentiment-input forecasts")
+    if all(sentiment_variants):
+        # Existing accuracy and recommendation data was calculated for a different model.
+        for model in (lstm_data, xgb_data, ensemble):
+            for item in model.values():
+                item["xgboost_mae"] = None
+                item["recommended_model"] = None
+    lstm_variants = [item.get("forecast_variant") == "market_sentiment_input_v1" for item in lstm_data.values()]
+    if any(lstm_variants) and not all(lstm_variants):
+        raise ValueError("Forecast export blocked; LSTM mixes price-only and sentiment-input forecasts")
+    if all(lstm_variants):
+        for model in (lstm_data, xgb_data, ensemble):
+            for item in model.values():
+                item["lstm_mae"] = None
+                item["recommended_model"] = None
     symbols = sorted(set(list(lstm_data.keys()) + list(xgb_data.keys())))
 
     output = {
@@ -302,7 +350,6 @@ def main():
             "LSTM": lstm_data,
             "XGBoost": xgb_data,
             "Ensemble": ensemble,
-            "Sentiment-adjusted": adjusted,
         },
     }
 
